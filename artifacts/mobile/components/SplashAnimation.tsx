@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { Dimensions, StyleSheet, Text, View } from "react-native";
 import Animated, {
   Easing,
@@ -45,6 +45,14 @@ interface Props {
 }
 
 export function SplashAnimation({ onFinish }: Props) {
+  const finished = useRef(false);
+
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    onFinish();
+  };
+
   // Orbs
   const orb1Scale = useSharedValue(0);
   const orb1Op = useSharedValue(0);
@@ -133,13 +141,18 @@ export function SplashAnimation({ onFinish }: Props) {
     containerOp.value = withDelay(
       2250,
       withTiming(0, { duration: 480, easing: Easing.in(Easing.cubic) }, () => {
-        runOnJS(onFinish)();
+        runOnJS(finish)();
       })
     );
     containerScale.value = withDelay(
       2250,
       withTiming(1.07, { duration: 480, easing: Easing.in(Easing.cubic) })
     );
+    // Keep the splash from trapping the app if a native animation callback
+    // is interrupted (for example during a reload or on an older Expo Go
+    // runtime). The visual animation still gets time to finish normally.
+    const fallback = setTimeout(finish, 3200);
+    return () => clearTimeout(fallback);
   }, []);
 
   const orb1Style = useAnimatedStyle(() => ({
