@@ -34,9 +34,14 @@ export async function loadDeviceKey(scopeHash:string):Promise<Uint8Array>{
   pending.set(scopeHash,operation);
   try{return (await operation).slice();}finally{pending.delete(scopeHash);}
 }
-export function devicePublicKeyPem(seed:Uint8Array):string{
+function devicePublicKeyDer(seed:Uint8Array):Uint8Array{
   const prefix=Uint8Array.from([48,42,48,5,6,3,43,101,112,3,33,0]);
   const der=new Uint8Array(44);der.set(prefix);der.set(ed25519.getPublicKey(seed),12);
+  return der;
+}
+export function deviceKeyFingerprint(seed:Uint8Array):string{return bytesToHex(sha256(devicePublicKeyDer(seed)));}
+export function devicePublicKeyPem(seed:Uint8Array):string{
+  const der=devicePublicKeyDer(seed);
   return '-----BEGIN PUBLIC KEY-----\n'+base64.encode(der)+'\n-----END PUBLIC KEY-----\n';
 }
 export function signDeviceMessage(seed:Uint8Array,message:string):string{
