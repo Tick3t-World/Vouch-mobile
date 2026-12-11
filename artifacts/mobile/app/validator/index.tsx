@@ -42,7 +42,7 @@ const SWIPE_THRESHOLD = 80;
 export default function ScannerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans } = useAuth();
+  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans, prepareRestartAuthorization } = useAuth();
   const [offlineMode,setOfflineMode]=useState(false);
   const [preparing,setPreparing]=useState(false);
   const [offlineError,setOfflineError]=useState('');
@@ -309,6 +309,12 @@ export default function ScannerScreen() {
             {!!offlineError && <Text accessibilityRole="alert" style={{color:colors.mutedForeground}}>{offlineError}</Text>}
             {offlineStatus && <>
               <Pressable disabled={processing||scanning||preparing} onPress={()=>{if(offlineMode){setOfflineMode(false);lastScanRef.current='';}else Alert.alert('Use provisional offline mode?','Other disconnected gates may admit the same ticket. Central reconciliation is required.',[{text:'Cancel',style:'cancel'},{text:'Use offline',onPress:()=>{setOfflineMode(true);lastScanRef.current='';}}]);}}><Text style={{color:colors.primary}}>{offlineMode?'Switch to online validation':'Switch to offline validation'}</Text></Pressable>
+              {Platform.OS==='android' && <Pressable disabled={preparing||processing||scanning} onPress={async()=>{
+                setPreparing(true);setOfflineError('');setRecoveryMessage('');
+                try{const expiresAt=await prepareRestartAuthorization();setRecoveryMessage('Restart authorization prepared until '+new Date(expiresAt).toLocaleTimeString()+'. Disconnected startup is not yet available in this build.');}
+                catch(error){setOfflineError(error instanceof Error?error.message:'Restart preparation failed');}
+                finally{setPreparing(false);}
+              }}><Text style={{color:colors.primary,paddingVertical:8}}>Prepare restart authorization</Text></Pressable>}
               <Pressable onPress={retryOfflineSync}><Text style={{color:colors.primary}}>Synchronize pending scans</Text></Pressable>
               <Pressable disabled={processing} onPress={()=>{setOfflineMode(false);stopOffline();}}><Text style={{color:colors.primary}}>Stop offline session</Text></Pressable>
             </>}
