@@ -22,7 +22,7 @@ const pending=new Map<string,Promise<Uint8Array>>();
 export async function loadDeviceKey(scopeHash:string):Promise<Uint8Array>{
   if(Platform.OS==='web'||!await SecureStore.isAvailableAsync())throw new Error('Native secure storage required');
   if(!/^[a-f0-9]{64}$/.test(scopeHash))throw new Error('Invalid device key scope');
-  const existing=pending.get(scopeHash);if(existing)return existing;
+  const existing=pending.get(scopeHash);if(existing)return (await existing).slice();
   const operation=(async()=>{
     const name='vouch.offline.key.'+scopeHash;
     const stored=await SecureStore.getItemAsync(name);
@@ -32,7 +32,7 @@ export async function loadDeviceKey(scopeHash:string):Promise<Uint8Array>{
     return key;
   })();
   pending.set(scopeHash,operation);
-  try{return await operation;}finally{pending.delete(scopeHash);}
+  try{return (await operation).slice();}finally{pending.delete(scopeHash);}
 }
 export function devicePublicKeyPem(seed:Uint8Array):string{
   const prefix=Uint8Array.from([48,42,48,5,6,3,43,101,112,3,33,0]);
