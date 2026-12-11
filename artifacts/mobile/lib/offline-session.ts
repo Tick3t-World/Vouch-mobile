@@ -1,3 +1,5 @@
+import { verifyManifest, type Scope } from './offline-contract';
+import { createOfflineCrypto } from './offline-crypto';
 import { enrollOfflineDevice } from './offline-enrollment';
 import { openOfflineStorage } from './offline-storage';
 import { recordProvisionalAdmission } from './offline-admission';
@@ -12,6 +14,7 @@ type Status={processed:number;remainingUnconfirmed:number;retryInMs:number};
 export async function prepareOfflineSession(options:{
  assignment:Assignment;request:Request;trustedKeys:ReadonlyMap<string,Uint8Array>;
  enabled:boolean;isAuthorized:()=>boolean;onStatus:(status:Status)=>void;
+ restore?:{scope:Scope;manifestId:string};
 }){
  const {assignment,request,trustedKeys,isAuthorized}=options;
  if(!options.enabled||!isAuthorized())throw new Error('Offline mode not authorized');
@@ -23,7 +26,18 @@ export async function prepareOfflineSession(options:{
   if(!authorized())throw new Error('Session changed');
   return result;
  };
- const enrolled=await enrollOfflineDevice(assignment,guardedRequest,trustedKeys);
+ const enrolled=options.restore ? await (async()=>{
+  const {scope,manifestId}=options.restore!;
+  if(scope.eventId!==assignment.eventId||scope.staffId!==assignment.staffId)throw new Error('Restored assignment mismatch');
+  const crypto=createOfflineCrypto(trustedKeys);
+  const scopeHash=await crypto.sha256Hex(JSON.stringify(['vouch-device',assignment.userId,assignment.eventId,assignment.staffId]));
+  const storage=await openOfflineStorage(scopeHash);
+  const envelope=await storage.getManifest(manifestId);
+  if(!envelope)throw new Error('Saved manifest unavailable');
+  const manifest=await verifyManifest(envelope,scope,crypto,Date.now());
+  if(manifest.manifestId!==manifestId)throw new Error('Saved manifest mismatch');
+  return {scope,scopeHash,envelope,manifest};
+ })() : await enrollOfflineDevice(assignment,guardedRequest,trustedKeys);
  const storage=await openOfflineStorage(enrolled.scopeHash);
  if(!authorized())throw new Error('Session changed');
  await storage.saveManifest(enrolled.manifest.manifestId,enrolled.envelope);
@@ -31,6 +45,7 @@ export async function prepareOfflineSession(options:{
  const scheduler=startOfflineSyncScheduler(enrolled.scopeHash,guardedRequest,authorized,options.onStatus);
  return {
   eventId:assignment.eventId,
+  restoreDescriptor:{scope:enrolled.scope,manifestId:enrolled.manifest.manifestId},
   expiresAt:enrolled.manifest.expiresAt,
   pendingCount:()=>{if(!authorized())throw new Error('Session changed');return storage.pendingCount();},
   retryNow:()=>{if(authorized())scheduler.retryNow();},
