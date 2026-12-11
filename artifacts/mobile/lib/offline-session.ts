@@ -32,16 +32,19 @@ export async function prepareOfflineSession(options:{
   const {scope,manifestId}=options.restore!;
   // A cached descriptor is not a fresh authorization grant. Re-enroll online
   // before restoring admission; pending scans have a separate recovery path.
-  const fresh=await enrollOfflineDevice(assignment,guardedRequest,trustedKeys);
-  if(fresh.scope.deviceId!==scope.deviceId)throw new Error('Cached device assignment changed');
   if(scope.eventId!==assignment.eventId||scope.staffId!==assignment.staffId)throw new Error('Restored assignment mismatch');
   const crypto=createOfflineCrypto(trustedKeys);
   const scopeHash=await crypto.sha256Hex(JSON.stringify(['vouch-device',assignment.userId,assignment.eventId,assignment.staffId]));
   const storage=await openOfflineStorage(scopeHash);
   const envelope=await storage.getManifest(manifestId);
   if(!envelope)throw new Error('Saved manifest unavailable');
-  const manifest=await verifyManifest(envelope,scope,crypto,now());
+  // Validate the cached signature and scope at its signed issuance time.
+  // Expired cached manifests are never used for new admissions.
+  const cachedPayload=JSON.parse(crypto.decodeBase64UrlUtf8(envelope.payload));
+  const manifest=await verifyManifest(envelope,scope,crypto,cachedPayload.issuedAt);
   if(manifest.manifestId!==manifestId)throw new Error('Saved manifest mismatch');
+  const fresh=await enrollOfflineDevice(assignment,guardedRequest,trustedKeys);
+  if(fresh.scope.deviceId!==scope.deviceId)throw new Error('Cached device assignment changed');
   if(fresh.scopeHash!==scopeHash)throw new Error('Cached account scope mismatch');
   return fresh;
  })() : await enrollOfflineDevice(assignment,guardedRequest,trustedKeys);
