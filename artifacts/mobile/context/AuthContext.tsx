@@ -2,6 +2,8 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getTrustedOfflineKeys } from "../lib/offline-trust";
+import { syncOfflineScans } from "../lib/offline-sync";
+import { createOfflineCrypto } from "../lib/offline-crypto";
 import { prepareOfflineSession } from "../lib/offline-session";
 import { saveOfflineDescriptor, readOfflineDescriptor, clearOfflineDescriptor } from "../lib/offline-session-descriptor";
 import React, { createContext, useContext, useEffect, useState, useRef } from "react";
@@ -55,6 +57,7 @@ interface AuthContextValue {
   reviewOfflineConflict:(eventId:string,receiptId:string,decision:'acknowledged'|'escalated'|'denied',notes:string)=>Promise<void>;
   prepareOffline: (eventId:string,restoreCached?:boolean)=>Promise<void>;
   retryOfflineSync: ()=>void;
+  recoverPendingScans: (eventId:string)=>Promise<{processed:number;remainingUnconfirmed:number}>;
   admitOffline: (payload:string,eventId:string)=>ReturnType<OfflineSession['admit']>;
   stopOffline: ()=>void;
   offlineStatus: {eventId:string;expiresAt:number;pending:number}|null;
@@ -422,6 +425,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await request('/vouch/offline/events/'+encodeURIComponent(eventId)+'/conflicts/'+encodeURIComponent(receiptId)+'/review',{decision,notes});
         },
         retryOfflineSync:()=>offlineRef.current?.retryNow(),
+        recoverPendingScans:async(eventId)=>{
+          if(!tokens||!user?.staffId||user.role!=='validator'||!events.some(e=>e.id===eventId))throw new Error('Active validator assignment required');
+          const current=generation.current;
+          const scopeHash=await createOfflineCrypto(new Map()).sha256Hex(JSON.stringify(['vouch-device',user.id,eventId,user.staffId]));
+          return syncOfflineScans(scopeHash,async(path,body)=>{
+            if(generation.current!==current||!tokens)throw new Error('Session changed');
+            const result=await request(path,body);
+            if(generation.current!==current||!tokens)throw new Error('Session changed');
+            return result;
+          });
+        },
         admitOffline:async(payload,eventId)=>{
           const session=offlineRef.current;
           if(!user?.staffId||user.role!=='validator'||!tokens||!session||session.eventId!==eventId||Date.now()>=session.expiresAt)throw new Error('Offline admission unavailable');
