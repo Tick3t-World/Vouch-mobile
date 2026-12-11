@@ -15,11 +15,15 @@ export interface OfflineCrypto {
  decodeBase64UrlUtf8(payload:string):string;
  sha256Hex(payload:string):Promise<string>;
 }
-export async function verifyManifest(input:unknown,scope:Scope,crypto:OfflineCrypto,now:number):Promise<Manifest>{
+export async function verifyHistoricalManifest(input:unknown,scope:Scope,crypto:OfflineCrypto):Promise<Manifest>{
  const envelope=envelopeSchema.parse(input);
  if(!await crypto.verifyTrustedManifest(envelope.keyId,JSON.stringify(['tick3t:vouch:offline-manifest',1,envelope.keyId,envelope.payload]),envelope.signature))throw new Error('Untrusted manifest');
  const m=manifestSchema.parse(JSON.parse(crypto.decodeBase64UrlUtf8(envelope.payload)));
  if(m.eventId!==scope.eventId||m.staffId!==scope.staffId||m.deviceId!==scope.deviceId)throw new Error('Manifest scope mismatch');
+ return m;
+}
+export async function verifyManifest(input:unknown,scope:Scope,crypto:OfflineCrypto,now:number):Promise<Manifest>{
+ const m=await verifyHistoricalManifest(input,scope,crypto);
  if(!Number.isSafeInteger(now)||now<m.issuedAt||now>=m.expiresAt)throw new Error('Manifest expired or not yet valid');
  return m;
 }
