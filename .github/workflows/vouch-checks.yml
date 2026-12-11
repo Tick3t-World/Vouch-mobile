@@ -42,7 +42,7 @@ jobs:
         run: pnpm audit --audit-level high
   android-native:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -64,6 +64,14 @@ jobs:
         run: |
           ./gradlew projects --no-daemon
           ./gradlew :vouch-boot-clock:compileDebugKotlin --no-daemon
+      - name: Assemble complete Android debug application
+        working-directory: artifacts/mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vouch-android-debug
+          path: artifacts/mobile/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
   ios-native:
     runs-on: macos-15
     timeout-minutes: 45
