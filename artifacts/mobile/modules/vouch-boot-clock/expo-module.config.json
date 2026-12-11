@@ -1,0 +1,10 @@
+{
+  "platforms": [
+    "android"
+  ],
+  "android": {
+    "modules": [
+      "club.tick3t.vouchclock.VouchBootClockModule"
+    ]
+  }
+}
