@@ -48,7 +48,10 @@ export interface ScanRecord {
 }
 
 type OfflineSession = Awaited<ReturnType<typeof prepareOfflineSession>>;
+export type OfflineConflict={id:string;ticketId:string|null;outcome:string;reason:string|null;capturedAt:string;receivedAt:string;review?:{decision:string;notes:string}|null};
 interface AuthContextValue {
+  listOfflineConflicts:(eventId:string,cursor?:string)=>Promise<{items:OfflineConflict[];nextCursor:string|null}>;
+  reviewOfflineConflict:(eventId:string,receiptId:string,decision:'acknowledged'|'escalated'|'denied',notes:string)=>Promise<void>;
   prepareOffline: (eventId:string)=>Promise<void>;
   retryOfflineSync: ()=>void;
   admitOffline: (payload:string,eventId:string)=>ReturnType<OfflineSession['admit']>;
@@ -405,6 +408,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         prepareOffline,
+        listOfflineConflicts:async(eventId,cursor)=>{
+          if(!tokens||user?.role!=='organizer'||!events.some(e=>e.id===eventId))throw new Error('Organizer event required');
+          return request('/vouch/offline/events/'+encodeURIComponent(eventId)+'/conflicts'+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+        },
+        reviewOfflineConflict:async(eventId,receiptId,decision,notes)=>{
+          if(!tokens||user?.role!=='organizer'||!events.some(e=>e.id===eventId))throw new Error('Organizer event required');
+          await request('/vouch/offline/events/'+encodeURIComponent(eventId)+'/conflicts/'+encodeURIComponent(receiptId)+'/review',{decision,notes});
+        },
         retryOfflineSync:()=>offlineRef.current?.retryNow(),
         admitOffline:async(payload,eventId)=>{
           const session=offlineRef.current;
