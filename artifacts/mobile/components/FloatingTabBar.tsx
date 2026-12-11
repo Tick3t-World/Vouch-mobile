@@ -62,9 +62,6 @@ export function FloatingTabBar({
               label={options.title ?? route.name}
               isFocused={isFocused}
               icon={icon}
-              accessibilityRole="tab"
-      accessibilityLabel={label}
-      accessibilityState={{selected:isFocused}}
       onPress={onPress}
               activeChipColor={colors.primary}
             />
