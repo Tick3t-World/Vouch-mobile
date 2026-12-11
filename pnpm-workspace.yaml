@@ -108,7 +108,6 @@ overrides:
   'lodash@4': 4.18.0
   'proxy-addr@2': 2.0.8
   'image-size@2': 2.0.3
-  'metro>image-size': 2.0.3
   'query-string>decode-uri-component': 0.5.1
   'path-to-regexp@8': 8.4.0
   '@types/react': 19.1.17
