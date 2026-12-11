@@ -28,3 +28,14 @@ test('mobile challenge and scan signatures verify on backend',()=>{
  assert.equal(Buffer.from(sha256(credential)).toString('hex'),createHash('sha256').update(credential).digest('hex'));
  seed.fill(0);
 });
+
+test('canonical device fingerprint matches Node SPKI export',()=>{
+ const seed=randomBytes(32);
+ try{
+  const der=Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),ed25519.getPublicKey(seed)]);
+  const pem='-----BEGIN PUBLIC KEY-----\n'+der.toString('base64')+'\n-----END PUBLIC KEY-----\n';
+  const canonical=createPublicKey(pem).export({type:'spki',format:'der'});
+  assert.deepEqual(canonical,der);
+  assert.equal(Buffer.from(sha256(der)).toString('hex'),createHash('sha256').update(canonical).digest('hex'));
+ }finally{seed.fill(0);}
+});
