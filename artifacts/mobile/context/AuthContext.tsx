@@ -50,6 +50,8 @@ export interface ScanRecord {
 type OfflineSession = Awaited<ReturnType<typeof prepareOfflineSession>>;
 interface AuthContextValue {
   prepareOffline: (eventId:string)=>Promise<void>;
+  retryOfflineSync: ()=>void;
+  admitOffline: (payload:string,eventId:string)=>ReturnType<OfflineSession['admit']>;
   stopOffline: ()=>void;
   offlineStatus: {eventId:string;expiresAt:number;pending:number}|null;
   validate: (payload:string,eventId:string) => Promise<{result:string;reason?:string;ticket?:{id:string;event?:string;owner?:string}|null}>;
@@ -403,6 +405,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         prepareOffline,
+        retryOfflineSync:()=>offlineRef.current?.retryNow(),
+        admitOffline:async(payload,eventId)=>{
+          const session=offlineRef.current;
+          if(!user?.staffId||user.role!=='validator'||!tokens||!session||session.eventId!==eventId||Date.now()>=session.expiresAt)throw new Error('Offline admission unavailable');
+          const result=await session.admit(payload);
+          if(offlineRef.current!==session)throw new Error('Session changed');
+          const pending=await session.pendingCount();
+          if(offlineRef.current===session)setOfflineStatus(prev=>prev?{...prev,pending}:prev);
+          return result;
+        },
         stopOffline,
         offlineStatus,
         isLoading,
