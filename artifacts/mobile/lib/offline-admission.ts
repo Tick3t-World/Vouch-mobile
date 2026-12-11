@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import { verifyManifest, scanMessage, type Scope } from './offline-contract';
-import { createOfflineCrypto, loadDeviceKey, signDeviceMessage } from './offline-crypto';
+import { createOfflineCrypto, readExistingDeviceKey, signDeviceMessage } from './offline-crypto';
 import { openOfflineStorage } from './offline-storage';
 
 // Internal engine only: callers must establish authorized offline mode and
@@ -19,7 +19,7 @@ export async function recordProvisionalAdmission(input:{
  if(manifest.manifestId!==input.manifestId)throw new Error('Manifest identifier mismatch');
  const credentialHash=await crypto.sha256Hex(input.payload);
  if(!manifest.credentialHashes.includes(credentialHash))return {outcome:'not_eligible' as const};
- const seed=await loadDeviceKey(input.scopeHash);
+ const seed=await readExistingDeviceKey(input.scopeHash);
  try{
   const capturedAt=input.now();
   if(capturedAt<manifest.issuedAt||capturedAt>=manifest.expiresAt)throw new Error('Manifest expired');
