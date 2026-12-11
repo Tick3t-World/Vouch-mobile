@@ -198,7 +198,17 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 const AUTH_KEY = "@vouch_user";
 type Tokens = {accessToken:string;refreshToken:string};
 let tokens: Tokens | null = null;
+let renewAt = 0;
+let renewal: Promise<void> | null = null;
 async function request<T>(path:string, body?:object):Promise<T> {
+  if (tokens && path !== '/auth/refresh' && path !== '/auth/login' && Date.now() >= renewAt) {
+    const current = tokens;
+    if (!renewal) renewal = request<Tokens>('/auth/refresh',{refreshToken:current.refreshToken}).then(next => {
+      if (tokens !== current) throw new Error('Session changed');
+      tokens = next; renewAt = Date.now()+5*60*1000;
+    }).finally(()=>{renewal=null;});
+    await renewal;
+  }
   const response = await fetch('https://api.tick3t.club'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if (!response.ok) throw new Error('Request rejected ('+response.status+')');
   return response.json();
@@ -229,6 +239,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (role==='organizer' && !['organizer','admin'].includes(result.user.role?.role ?? '')) throw new Error('Organizer access required');
       if (role==='validator' && !result.staffContext?.event) throw new Error('Active event staff assignment required');
       tokens = {accessToken:result.accessToken,refreshToken:result.refreshToken};
+      renewAt = Date.now()+5*60*1000;
       if (role==='organizer') {
         const data = await request<{events:Event[]} | Event[]>('/vouch/events');
         setEvents(Array.isArray(data)?data:data.events);
