@@ -17,8 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: pnpm install --lockfile-only --no-frozen-lockfile
-      - run: git diff -- pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck:libs
       - run: pnpm --filter @workspace/mobile run typecheck
