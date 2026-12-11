@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getTrustedOfflineKeys } from "../lib/offline-trust";
 import { syncOfflineScans } from "../lib/offline-sync";
 import { createOfflineCrypto } from "../lib/offline-crypto";
+import { clearRestartGrant } from "../lib/offline-restart-storage";
 import { prepareOfflineSession } from "../lib/offline-session";
 import { saveOfflineDescriptor, readOfflineDescriptor, clearOfflineDescriptor } from "../lib/offline-session-descriptor";
 import React, { createContext, useContext, useEffect, useState, useRef } from "react";
@@ -56,6 +57,7 @@ interface AuthContextValue {
   listOfflineConflicts:(eventId:string,cursor?:string)=>Promise<{items:OfflineConflict[];nextCursor:string|null}>;
   reviewOfflineConflict:(eventId:string,receiptId:string,decision:'acknowledged'|'escalated'|'denied',notes:string)=>Promise<void>;
   prepareOffline: (eventId:string,restoreCached?:boolean)=>Promise<void>;
+  prepareRestartAuthorization: ()=>Promise<number>;
   retryOfflineSync: ()=>void;
   recoverPendingScans: (eventId:string)=>Promise<{processed:number;remainingUnconfirmed:number}>;
   admitOffline: (payload:string,eventId:string)=>ReturnType<OfflineSession['admit']>;
@@ -373,7 +375,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     stopOffline();
-    if(user?.staffId){for(const event of events)await clearOfflineDescriptor({userId:user.id,staffId:user.staffId,eventId:event.id}).catch(()=>{});}
+    if(user?.staffId){for(const event of events){const assignment={userId:user.id,staffId:user.staffId,eventId:event.id};await clearRestartGrant(assignment).catch(()=>{});await clearOfflineDescriptor(assignment).catch(()=>{});}}
     try {if(renewal)await renewal.catch(()=>{});if(tokens){if(Date.now()>=renewAt)await request('/users/me');await request('/auth/logout',{refreshToken:tokens.refreshToken});}}
     finally {tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
   };
@@ -423,6 +425,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         reviewOfflineConflict:async(eventId,receiptId,decision,notes)=>{
           if(!tokens||user?.role!=='organizer'||!events.some(e=>e.id===eventId))throw new Error('Organizer event required');
           await request('/vouch/offline/events/'+encodeURIComponent(eventId)+'/conflicts/'+encodeURIComponent(receiptId)+'/review',{decision,notes});
+        },
+        prepareRestartAuthorization:async()=>{
+          const session=offlineRef.current;
+          if(!tokens||user?.role!=='validator'||!user.staffId||!session)throw new Error('Active offline session required');
+          const grant=await session.prepareRestartGrant();
+          if(offlineRef.current!==session)throw new Error('Session changed');
+          return grant.expiresAt;
         },
         retryOfflineSync:()=>offlineRef.current?.retryNow(),
         recoverPendingScans:async(eventId)=>{
