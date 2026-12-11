@@ -199,5 +199,7 @@ overrides:
   "@esbuild-kit/esm-loader": "npm:tsx@^4.21.0"
   esbuild: "0.27.3"
 patchedDependencies:
+  '@expo/cli@54.0.23': patches/expo-cli@54.0.23.patch
+  '@expo/cli@54.0.24': patches/expo-cli@54.0.24.patch
   metro@0.83.3: patches/metro@0.83.3.patch
   metro@0.83.7: patches/metro@0.83.7.patch
