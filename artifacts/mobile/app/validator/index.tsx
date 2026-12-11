@@ -42,7 +42,8 @@ const SWIPE_THRESHOLD = 80;
 export default function ScannerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus } = useAuth();
+  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync } = useAuth();
+  const [offlineMode,setOfflineMode]=useState(false);
   const [preparing,setPreparing]=useState(false);
   const [offlineError,setOfflineError]=useState('');
   const busy = useRef(false);
@@ -55,6 +56,7 @@ export default function ScannerScreen() {
   const [processing, setProcessing] = useState(false);
   const lastScanRef = useRef<string>("");
 
+  useEffect(()=>{if(!offlineStatus)setOfflineMode(false);},[offlineStatus]);
   const translateY = useSharedValue(300);
 
   useEffect(() => {
@@ -110,6 +112,12 @@ export default function ScannerScreen() {
     setProcessing(true);
     setScanning(false);
     try {
+      if(offlineMode){
+        const outcome=await admitOffline(code,events[0].id);
+        if(outcome.outcome==='provisional') Alert.alert('Provisional admission','Recorded locally. Central confirmation is pending.');
+        else Alert.alert('Do not admit',outcome.outcome==='local_duplicate'?'Already recorded on this device.':'Credential not eligible for offline admission.');
+        return;
+      }
       const response = await validate(code, events[0].id);
       const status = response.result === 'valid' ? 'valid' : /already used/i.test(response.reason ?? '') ? 'already_used' : 'invalid';
       const scanResult: ScanResult = {status,ticketId:response.ticket?.id ?? 'Unknown',holderName:response.ticket?.owner ?? 'Unknown',eventName:events[0].name};
@@ -171,7 +179,7 @@ export default function ScannerScreen() {
         center={
           <View style={s.onlineBadge}>
             <View style={s.onlineDot} />
-            <Text style={s.onlineText}>Server validation</Text>
+            <Text style={s.onlineText}>{offlineMode?'Provisional offline':'Server validation'}</Text>
           </View>
         }
       />
@@ -278,14 +286,18 @@ export default function ScannerScreen() {
 
           <View style={{gap:8,paddingVertical:10}}>
             <Text style={{color:colors.foreground,fontWeight:'600'}}>Offline preparation</Text>
-            <Text style={{color:colors.mutedForeground}}>Offline admission is not available in this release. Online validation remains required.</Text>
+            <Text style={{color:colors.mutedForeground}}>{offlineStatus?'Prepared manifest. Offline decisions are provisional.':'Offline admission is not available until preparation succeeds. Online validation remains required.'}</Text>
             {offlineStatus && <Text style={{color:colors.mutedForeground}}>Manifest expires: {new Date(offlineStatus.expiresAt).toLocaleString()} · Pending scans: {offlineStatus.pending}</Text>}
             <Pressable disabled={preparing || processing || !user?.staffId || events.length!==1} onPress={async()=>{
               setPreparing(true);setOfflineError('');
               try{await prepareOffline(events[0].id);}catch(error){setOfflineError(error instanceof Error?error.message:'Preparation failed');}finally{setPreparing(false);}
             }}><Text style={{color:colors.primary,paddingVertical:8}}>{preparing?'Checking…':'Check offline availability'}</Text></Pressable>
             {!!offlineError && <Text accessibilityRole="alert" style={{color:colors.mutedForeground}}>{offlineError}</Text>}
-            {offlineStatus && <Pressable onPress={stopOffline}><Text style={{color:colors.primary}}>Stop offline session</Text></Pressable>}
+            {offlineStatus && <>
+              <Pressable disabled={processing||scanning||preparing} onPress={()=>{if(offlineMode){setOfflineMode(false);lastScanRef.current='';}else Alert.alert('Use provisional offline mode?','Other disconnected gates may admit the same ticket. Central reconciliation is required.',[{text:'Cancel',style:'cancel'},{text:'Use offline',onPress:()=>{setOfflineMode(true);lastScanRef.current='';}}]);}}><Text style={{color:colors.primary}}>{offlineMode?'Switch to online validation':'Switch to offline validation'}</Text></Pressable>
+              <Pressable onPress={retryOfflineSync}><Text style={{color:colors.primary}}>Synchronize pending scans</Text></Pressable>
+              <Pressable disabled={processing} onPress={()=>{setOfflineMode(false);stopOffline();}}><Text style={{color:colors.primary}}>Stop offline session</Text></Pressable>
+            </>}
           </View>
           <View style={s.statusRow}>
             <View style={s.statusItem}>
