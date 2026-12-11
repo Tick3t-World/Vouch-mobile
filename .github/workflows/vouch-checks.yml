@@ -25,6 +25,7 @@ jobs:
       - run: pnpm --filter @workspace/mockup-sandbox run typecheck
 
       - run: node --test artifacts/mobile/scripts/offline-interop.test.mjs
+      - run: pnpm --filter @workspace/mobile exec expo export --platform android --output-dir /tmp/vouch-android-export
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
