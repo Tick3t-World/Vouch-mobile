@@ -22,6 +22,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck:libs
       - run: pnpm --filter @workspace/mobile run typecheck
+      - run: pnpm --filter @workspace/mockup-sandbox run typecheck
 
       - run: node --test artifacts/mobile/scripts/offline-interop.test.mjs
   dependency-audit:
