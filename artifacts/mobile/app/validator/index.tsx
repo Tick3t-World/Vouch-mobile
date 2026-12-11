@@ -42,10 +42,11 @@ const SWIPE_THRESHOLD = 80;
 export default function ScannerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync } = useAuth();
+  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans } = useAuth();
   const [offlineMode,setOfflineMode]=useState(false);
   const [preparing,setPreparing]=useState(false);
   const [offlineError,setOfflineError]=useState('');
+  const [recoveryMessage,setRecoveryMessage]=useState('');
   const busy = useRef(false);
   const { notify } = useNotifications();
   const [permission, requestPermission] = useCameraPermissions();
@@ -292,6 +293,19 @@ export default function ScannerScreen() {
               setPreparing(true);setOfflineError('');
               try{await prepareOffline(events[0].id);}catch(error){setOfflineError(error instanceof Error?error.message:'Preparation failed');}finally{setPreparing(false);}
             }}><Text style={{color:colors.primary,paddingVertical:8}}>{preparing?'Checking…':'Check offline availability'}</Text></Pressable>
+            <Pressable disabled={preparing||processing||scanning||!user?.staffId||events.length!==1} onPress={async()=>{
+              setPreparing(true);setOfflineError('');setRecoveryMessage('');
+              try{await prepareOffline(events[0].id,true);setRecoveryMessage('Cached manifest restored. Select offline mode explicitly to use it.');}
+              catch(error){setOfflineError(error instanceof Error?error.message:'Recovery failed');}
+              finally{setPreparing(false);}
+            }}><Text style={{color:colors.primary,paddingVertical:8}}>Restore cached manifest</Text></Pressable>
+            <Pressable disabled={preparing||processing||scanning||!user?.staffId||events.length!==1} onPress={async()=>{
+              setPreparing(true);setOfflineError('');setRecoveryMessage('');
+              try{const result=await recoverPendingScans(events[0].id);setRecoveryMessage('Processed: '+result.processed+' · Still pending: '+result.remainingUnconfirmed);}
+              catch(error){setOfflineError(error instanceof Error?error.message:'Synchronization failed');}
+              finally{setPreparing(false);}
+            }}><Text style={{color:colors.primary,paddingVertical:8}}>Recover pending scans</Text></Pressable>
+            {!!recoveryMessage && <Text accessibilityLiveRegion="polite" style={{color:colors.foreground}}>{recoveryMessage}</Text>}
             {!!offlineError && <Text accessibilityRole="alert" style={{color:colors.mutedForeground}}>{offlineError}</Text>}
             {offlineStatus && <>
               <Pressable disabled={processing||scanning||preparing} onPress={()=>{if(offlineMode){setOfflineMode(false);lastScanRef.current='';}else Alert.alert('Use provisional offline mode?','Other disconnected gates may admit the same ticket. Central reconciliation is required.',[{text:'Cancel',style:'cancel'},{text:'Use offline',onPress:()=>{setOfflineMode(true);lastScanRef.current='';}}]);}}><Text style={{color:colors.primary}}>{offlineMode?'Switch to online validation':'Switch to offline validation'}</Text></Pressable>
