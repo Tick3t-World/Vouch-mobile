@@ -32,6 +32,7 @@ import { useColors } from "@/hooks/useColors";
 
 type ScanResult = {
   status: "valid" | "invalid" | "already_used";
+  provisional?: boolean;
   ticketId: string;
   holderName: string;
   eventName: string;
@@ -115,8 +116,9 @@ export default function ScannerScreen() {
     try {
       if(offlineMode){
         const outcome=await admitOffline(code,events[0].id);
-        if(outcome.outcome==='provisional') Alert.alert('Provisional admission','Recorded locally. Central confirmation is pending.');
-        else Alert.alert('Do not admit',outcome.outcome==='local_duplicate'?'Already recorded on this device.':'Credential not eligible for offline admission.');
+        const status=outcome.outcome==='provisional'?'valid':outcome.outcome==='local_duplicate'?'already_used':'invalid';
+        setResult({status,provisional:true,ticketId:'Offline credential',holderName:'Unavailable offline',eventName:events[0].name});
+        Haptics.notificationAsync(status==='valid'?Haptics.NotificationFeedbackType.Success:Haptics.NotificationFeedbackType.Error).catch(()=>{});
         return;
       }
       const response = await validate(code, events[0].id);
@@ -178,9 +180,9 @@ export default function ScannerScreen() {
       <AppHeader
         right={<ThemeToggleButton />}
         center={
-          <View style={s.onlineBadge}>
-            <View style={s.onlineDot} />
-            <Text style={s.onlineText}>{offlineMode?'Provisional offline':'Server validation'}</Text>
+          <View style={[s.onlineBadge,offlineMode&&{backgroundColor:"#FEF3C7"}]}>
+            <View style={[s.onlineDot,offlineMode&&{backgroundColor:"#D97706"}]} />
+            <Text style={[s.onlineText,offlineMode&&{color:"#92400E"}]}>{offlineMode?'Provisional offline':'Server validation'}</Text>
           </View>
         }
       />
@@ -376,7 +378,7 @@ export default function ScannerScreen() {
                 <View style={s.swipeHandle} />
 
                 <Text style={[s.swipeHint, { color: colors.mutedForeground }]}>
-                  {resultConfig[result.status].hint}
+                  {result.provisional?(result.status==="valid"?"Provisional admission · awaiting synchronization":"Offline decision · do not admit"):resultConfig[result.status].hint}
                 </Text>
 
                 {result.status === "valid" ? (
@@ -403,7 +405,7 @@ export default function ScannerScreen() {
                     [
                       "Status",
                       result.status === "valid"
-                        ? "Admitted"
+                        ? (result.provisional?"Provisional — pending sync":"Admitted")
                         : result.status === "already_used"
                         ? "Already Scanned"
                         : "Denied",
