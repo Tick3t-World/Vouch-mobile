@@ -41,6 +41,7 @@ export interface ScanRecord {
 }
 
 interface AuthContextValue {
+  validate: (payload:string,eventId:string) => Promise<{result:string;reason?:string;ticket?:{id:string;event?:string;owner?:string}|null}>;
   user: User | null;
   isLoading: boolean;
   events: Event[];
@@ -273,6 +274,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         scanHistory,
         login,
         logout,
+        validate: async (payload,eventId) => { if (!user || !tokens || !events.some(e=>e.id===eventId)) throw new Error('No authorized event session'); return request('/vouch/validate',{payload,eventId}); },
         addScan,
         toggleValidator,
       }}
