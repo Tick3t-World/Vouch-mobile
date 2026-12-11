@@ -45,11 +45,11 @@ export default function ScannerScreen() {
   return <SharedScanner auth={auth}/>;
 }
 
-type ScannerAuth=Pick<ReturnType<typeof useAuth>,'user'|'events'|'validate'|'addScan'|'prepareOffline'|'stopOffline'|'offlineStatus'|'admitOffline'|'retryOfflineSync'|'recoverPendingScans'|'prepareRestartAuthorization'>;
+type ScannerAuth=Pick<ReturnType<typeof useAuth>,'user'|'events'|'validate'|'addScan'|'prepareOffline'|'stopOffline'|'offlineStatus'|'admitOffline'|'retryOfflineSync'|'recoverPendingScans'|'prepareRestartAuthorization'|'probeValidationConnection'>;
 export function SharedScanner({auth,restricted=false,onExit}:{auth:ScannerAuth;restricted?:boolean;onExit?:()=>void}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans, prepareRestartAuthorization } = auth;
+  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans, prepareRestartAuthorization, probeValidationConnection } = auth;
   const [offlineMode,setOfflineMode]=useState(restricted);
   const [preparing,setPreparing]=useState(false);
   const [offlineError,setOfflineError]=useState('');
@@ -120,7 +120,12 @@ export function SharedScanner({auth,restricted=false,onExit}:{auth:ScannerAuth;r
     setProcessing(true);
     setScanning(false);
     try {
-      if(offlineMode||restricted){
+      const connected=restricted?false:await probeValidationConnection();
+      const useOffline=!connected;
+      setOfflineMode(useOffline);
+      if(useOffline&&!offlineStatus)throw new Error('No prepared offline authorization');
+      if(connected)retryOfflineSync();
+      if(useOffline){
         const outcome=await admitOffline(code,events[0].id);
         const status=outcome.outcome==='provisional'?'valid':outcome.outcome==='local_duplicate'?'already_used':'invalid';
         setResult({status,provisional:true,ticketId:'Offline credential',holderName:'Unavailable offline',eventName:events[0].name});
@@ -316,7 +321,7 @@ export function SharedScanner({auth,restricted=false,onExit}:{auth:ScannerAuth;r
             {!!recoveryMessage && <Text accessibilityLiveRegion="polite" style={{color:colors.foreground}}>{recoveryMessage}</Text>}
             {!!offlineError && <Text accessibilityRole="alert" style={{color:colors.mutedForeground}}>{offlineError}</Text>}
             {offlineStatus && <>
-              <Pressable disabled={processing||scanning||preparing} onPress={()=>{if(offlineMode){setOfflineMode(false);lastScanRef.current='';}else Alert.alert('Use provisional offline mode?','Other disconnected gates may admit the same ticket. Central reconciliation is required.',[{text:'Cancel',style:'cancel'},{text:'Use offline',onPress:()=>{setOfflineMode(true);lastScanRef.current='';}}]);}}><Text style={{color:colors.primary}}>{offlineMode?'Switch to online validation':'Switch to offline validation'}</Text></Pressable>
+              <Text style={{color:colors.mutedForeground}}>Validation switches automatically when connectivity changes. Offline admissions remain provisional.</Text>
               {Platform.OS==='android' && <Pressable disabled={preparing||processing||scanning} onPress={async()=>{
                 setPreparing(true);setOfflineError('');setRecoveryMessage('');
                 try{const expiresAt=await prepareRestartAuthorization();setRecoveryMessage('Restart authorization prepared until '+new Date(expiresAt).toLocaleTimeString()+'. Disconnected startup is not yet available in this build.');}
