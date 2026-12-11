@@ -15,3 +15,9 @@ test('rollback and excessive drift invalidate session permanently',()=>{
   w=101000;m=1100;assert.throws(now);
  }
 });
+
+test('invalid initial clock cannot recover silently',()=>{
+ let w=NaN,m=100;
+ const now=createOfflineClock(()=>w,()=>m);
+ w=100000;assert.throws(now);
+});
