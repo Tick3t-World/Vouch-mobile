@@ -1,7 +1,9 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import { prepareOfflineSession } from "../lib/offline-session";
+import { saveOfflineDescriptor } from "../lib/offline-session-descriptor";
+import React, { createContext, useContext, useEffect, useState, useRef } from "react";
 
 export type UserRole = "organizer" | "validator";
 
@@ -45,7 +47,11 @@ export interface ScanRecord {
   gate: string;
 }
 
+type OfflineSession = Awaited<ReturnType<typeof prepareOfflineSession>>;
 interface AuthContextValue {
+  prepareOffline: (eventId:string)=>Promise<void>;
+  stopOffline: ()=>void;
+  offlineStatus: {eventId:string;expiresAt:number;pending:number}|null;
   validate: (payload:string,eventId:string) => Promise<{result:string;reason?:string;ticket?:{id:string;event?:string;owner?:string}|null}>;
   user: User | null;
   isLoading: boolean;
@@ -230,6 +236,11 @@ async function request<T>(path:string, body?:object, method?:string):Promise<T> 
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const offlineRef=useRef<OfflineSession|null>(null);
+  const generation=useRef(0);
+  const [offlineStatus,setOfflineStatus]=useState<AuthContextValue['offlineStatus']>(null);
+  const stopOffline=()=>{generation.current++;offlineRef.current?.stop();offlineRef.current=null;setOfflineStatus(null);};
+  useEffect(()=>()=>{generation.current++;offlineRef.current?.stop();},[]);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [events,setEvents] = useState<Event[]>([]);
@@ -295,12 +306,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return ()=>{active=false;clearInterval(timer);};
   }, [user,eventKey]);
 
+  const prepareOffline=async(eventId:string)=>{
+    // Release gate: independently pinned keys must be provisioned in a future build.
+    const trustedKeys=new Map<string,Uint8Array>();
+    if(!trustedKeys.size)throw new Error('Offline admission is not enabled in this build');
+    if(!user?.staffId||user.role!=='validator'||!tokens||!events.some(e=>e.id===eventId))throw new Error('Active validator assignment required');
+    stopOffline();
+    const current=generation.current;
+    const assignment={userId:user.id,staffId:user.staffId,eventId};
+    const authorized=()=>generation.current===current&&!!tokens;
+    const session=await prepareOfflineSession({assignment,request:(path,body)=>request(path,body),trustedKeys,enabled:true,isAuthorized:authorized,onStatus:s=>{if(authorized())setOfflineStatus(prev=>prev?{...prev,pending:s.remainingUnconfirmed}:prev);}});
+    try{
+      if(!authorized())throw new Error('Session changed');
+      await saveOfflineDescriptor(assignment,session.restoreDescriptor);
+      const pending=await session.pendingCount();
+      if(!authorized())throw new Error('Session changed');
+      offlineRef.current=session;
+      setOfflineStatus({eventId,expiresAt:session.expiresAt,pending});
+    }catch(error){session.stop();throw error;}
+  };
+
   const login = async (params: {
     email: string;
     password: string;
     role: UserRole;
     validatorCode?: string;
   }): Promise<{ success: boolean; error?: string }> => {
+    stopOffline();
     const { email, password, role, validatorCode } = params;
 
     try {
@@ -328,6 +360,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    stopOffline();
     try {if(renewal)await renewal.catch(()=>{});if(tokens){if(Date.now()>=renewAt)await request('/users/me');await request('/auth/logout',{refreshToken:tokens.refreshToken});}}
     finally {tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
   };
@@ -369,6 +402,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        prepareOffline,
+        stopOffline,
+        offlineStatus,
         isLoading,
         events,
         validators,
