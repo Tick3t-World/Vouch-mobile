@@ -7,8 +7,9 @@ import { openOfflineStorage } from './offline-storage';
 // trusted scope before invocation. Not wired to admission UI.
 export async function recordProvisionalAdmission(input:{
  scope:Scope;scopeHash:string;manifestId:string;payload:string;
- trustedKeys:ReadonlyMap<string,Uint8Array>;now:()=>number;
+ trustedKeys:ReadonlyMap<string,Uint8Array>;now:()=>number;isAuthorized:()=>boolean;
 }){
+ if(!input.isAuthorized())throw new Error('Session changed');
  if(!input.payload || input.payload.length>4096)throw new Error('Invalid credential');
  const storage=await openOfflineStorage(input.scopeHash);
  const envelope=await storage.getManifest(input.manifestId);
@@ -24,6 +25,7 @@ export async function recordProvisionalAdmission(input:{
   if(capturedAt<manifest.issuedAt||capturedAt>=manifest.expiresAt)throw new Error('Manifest expired');
   const scan={manifestId:manifest.manifestId,clientScanId:Crypto.randomUUID(),credentialHash,capturedAt};
   const signature=signDeviceMessage(seed,scanMessage(scan));
+  if(!input.isAuthorized())throw new Error('Session changed');
   const inserted=await storage.enqueue({...scan,signature});
   return inserted?{outcome:'provisional' as const,clientScanId:scan.clientScanId}:{outcome:'local_duplicate' as const};
  }finally{seed.fill(0);}
