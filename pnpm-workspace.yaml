@@ -80,8 +80,16 @@ onlyBuiltDependencies:
 
 overrides:
   # tar@7.5.13 and shell-quote@1.8.3 are blocked by the Replit package firewall.
-  tar: 7.5.22
-  shell-quote: 1.8.4
+  tar: 8.0.2
+  shell-quote: 1.11.0
+  'cross-spawn@7': 7.1.1
+  'node-forge@1': 1.4.1
+  'ws@8': 8.23.0
+  'ws@7': 7.5.14
+  'ws@6': 6.2.7
+  'undici@6': 6.29.1
+  'postcss@8': 8.5.18
+  'nanoid@3': 3.3.18
   # replit uses linux-x64 only, we can exclude all other platforms
   "esbuild>@esbuild/darwin-arm64": "-"
   "esbuild>@esbuild/darwin-x64": "-"
