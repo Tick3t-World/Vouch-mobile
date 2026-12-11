@@ -65,6 +65,7 @@ interface AuthContextValue {
   admitOffline: (payload:string,eventId:string)=>ReturnType<OfflineSession['admit']>;
   stopOffline: ()=>void;
   offlineStatus: {eventId:string;expiresAt:number;pending:number}|null;
+  probeValidationConnection: ()=>Promise<boolean>;
   validate: (payload:string,eventId:string) => Promise<{result:string;reason?:string;ticket?:{id:string;event?:string;owner?:string}|null}>;
   user: User | null;
   isLoading: boolean;
@@ -232,6 +233,7 @@ async function clearSession(){if(Platform.OS!=='web') await SecureStore.deleteIt
 let tokens: Tokens | null = null;
 let renewAt = 0;
 let renewal: Promise<void> | null = null;
+class TransportUnavailable extends Error {}
 async function request<T>(path:string, body?:object, method?:string):Promise<T> {
   if (tokens && path !== '/auth/refresh' && path !== '/auth/login' && Date.now() >= renewAt) {
     const current = tokens;
@@ -242,7 +244,7 @@ async function request<T>(path:string, body?:object, method?:string):Promise<T> 
     }).finally(()=>{renewal=null;});
     await renewal;
   }
-  const response = await fetch('https://api.tick3t.club'+path,{method:method ?? (body?'POST':'GET'),headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const response = await fetch('https://api.tick3t.club'+path,{method:method ?? (body?'POST':'GET'),headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})}).catch(()=>{throw new TransportUnavailable('Network unavailable');});
   if (!response.ok) throw new Error('Request rejected ('+response.status+')');
   if(response.status===204) return undefined as T;
   return response.json();
@@ -471,6 +473,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         scanHistory,
         login,
         logout,
+        probeValidationConnection:async()=>{
+          if(!user||!tokens)throw new Error('No authenticated session');
+          try{await request('/users/me');return true;}catch(error){if(error instanceof TransportUnavailable)return false;throw error;}
+        },
         validate: async (payload,eventId) => { if (!user || !tokens || !events.some(e=>e.id===eventId)) throw new Error('No authorized event session'); return request('/vouch/validate',{payload,eventId}); },
         addScan,
         toggleValidator,
