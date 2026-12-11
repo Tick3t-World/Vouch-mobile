@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
-import {verifyManifest,manifestSchema} from '../lib/offline-contract.ts';
+import {verifyManifest,verifyHistoricalManifest,manifestSchema} from '../lib/offline-contract.ts';
 const scope={eventId:'event',staffId:'staff',deviceId:'device'};
 const now=Date.now();
 const manifest={...scope,version:1,manifestId:randomUUID(),issuedAt:now-1000,expiresAt:now+1000,credentialHashes:['a'.repeat(64)]};
@@ -16,4 +16,17 @@ test('manifest verification rejects wrong scope, expiration and untrusted signat
  await assert.rejects(()=>verifyManifest(envelope(manifest),{...scope,deviceId:'other'},crypto,now));
  await assert.rejects(()=>verifyManifest(envelope(manifest),scope,crypto,manifest.expiresAt));
  await assert.rejects(()=>verifyManifest(envelope(manifest),scope,{...crypto,verifyTrustedManifest:async()=>false},now));
+});
+
+test('historical verification never grants current admission',async()=>{
+ const expired={...manifest,issuedAt:now-2000,expiresAt:now-1000};
+ assert.deepEqual(await verifyHistoricalManifest(envelope(expired),scope,crypto),expired);
+ await assert.rejects(()=>verifyManifest(envelope(expired),scope,crypto,now));
+ await assert.rejects(()=>verifyHistoricalManifest(envelope(expired),{...scope,staffId:'other'},crypto));
+});
+test('untrusted historical payload is never decoded',async()=>{
+ let decoded=false;
+ const untrusted={...crypto,verifyTrustedManifest:async()=>false,decodeBase64UrlUtf8:()=>{decoded=true;throw new Error('Unexpected decoding');}};
+ await assert.rejects(()=>verifyHistoricalManifest(envelope(manifest),scope,untrusted),/Untrusted manifest/);
+ assert.equal(decoded,false);
 });
