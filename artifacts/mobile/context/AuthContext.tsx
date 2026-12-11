@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getTrustedOfflineKeys } from "../lib/offline-trust";
 import { prepareOfflineSession } from "../lib/offline-session";
 import { saveOfflineDescriptor } from "../lib/offline-session-descriptor";
 import React, { createContext, useContext, useEffect, useState, useRef } from "react";
@@ -313,7 +314,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const prepareOffline=async(eventId:string)=>{
     // Release gate: independently pinned keys must be provisioned in a future build.
-    const trustedKeys=new Map<string,Uint8Array>();
+    const trustedKeys=getTrustedOfflineKeys();
     if(!trustedKeys.size)throw new Error('Offline admission is not enabled in this build');
     if(!user?.staffId||user.role!=='validator'||!tokens||!events.some(e=>e.id===eventId))throw new Error('Active validator assignment required');
     stopOffline();
