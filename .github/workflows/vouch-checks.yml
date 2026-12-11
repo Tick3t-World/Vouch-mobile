@@ -17,8 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: pnpm install --lockfile-only --no-frozen-lockfile
-      - run: git diff -- pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck:libs
       - run: pnpm --filter @workspace/mobile run typecheck
@@ -37,7 +35,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: pnpm install --lockfile-only --no-frozen-lockfile
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high
       - name: Audit all dependencies
@@ -58,14 +55,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: pnpm install --lockfile-only --no-frozen-lockfile
-      - run: git diff -- pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Inspect Expo archive extraction compatibility
-        run: |
-          find node_modules/.pnpm -path '*/node_modules/@expo/cli/build/src/utils/npm.js' -type f -print -exec sed -n '155,205p' {} \;
-          find node_modules/.pnpm -path '*/node_modules/tar/dist/commonjs/server/index.d.ts' -type f -print -exec grep -n -C 5 'extract' {} \;
-          find node_modules/.pnpm -path '*/node_modules/tar/package.json' -type f -print -exec node -e 'const p=require(require("path").resolve(process.argv[1])); console.log(p.version,p.exports)' {} \;
       - name: Generate Android native project
         working-directory: artifacts/mobile
         run: pnpm exec expo prebuild --platform android --no-install
