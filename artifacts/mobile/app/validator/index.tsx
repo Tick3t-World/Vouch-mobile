@@ -4,6 +4,7 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Platform,
   Pressable,
@@ -36,24 +37,13 @@ type ScanResult = {
   eventName: string;
 };
 
-const MOCK_TICKETS: Record<
-  string,
-  { holderName: string; eventName: string; used: boolean }
-> = {
-  "TKT-1001": { holderName: "Alice Morgan", eventName: "TechConf 2026", used: false },
-  "TKT-1002": { holderName: "Bob Turner", eventName: "TechConf 2026", used: false },
-  "TKT-1003": { holderName: "Carol White", eventName: "TechConf 2026", used: true },
-  "TKT-9999": { holderName: "Unknown", eventName: "TechConf 2026", used: false },
-};
-
-const usedTickets = new Set<string>(["TKT-1003"]);
-
 const SWIPE_THRESHOLD = 80;
 
 export default function ScannerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, addScan } = useAuth();
+  const { user, events, validate, addScan } = useAuth();
+  const busy = useRef(false);
   const { notify } = useNotifications();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
@@ -79,6 +69,7 @@ export default function ScannerScreen() {
   };
 
   const handleApprove = () => {
+    if (result?.status !== 'valid') return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setResult(null);
     lastScanRef.current = "";
@@ -110,65 +101,22 @@ export default function ScannerScreen() {
   }));
 
   const processTicket = async (code: string) => {
-    if (processing || code === lastScanRef.current) return;
+    if (busy.current || code === lastScanRef.current) return;
+    if (!user || user.role !== 'validator' || events.length !== 1) { Alert.alert('No authorized event','Sign in to your assigned event first.'); return; }
+    busy.current = true;
     lastScanRef.current = code;
     setProcessing(true);
-    await new Promise((r) => setTimeout(r, 600));
-
-    const ticket = MOCK_TICKETS[code.toUpperCase()];
-    let scanResult: ScanResult;
-
-    if (!ticket) {
-      scanResult = {
-        status: "invalid",
-        ticketId: code,
-        holderName: "Unknown",
-        eventName: "TechConf 2026",
-      };
-      notify(
-        "fraud",
-        "Fraudulent Ticket Detected",
-        `${code} · ${user?.validatorCode ?? "Gate A"}`
-      );
-    } else if (usedTickets.has(code.toUpperCase())) {
-      scanResult = {
-        status: "already_used",
-        ticketId: code,
-        holderName: ticket.holderName,
-        eventName: ticket.eventName,
-      };
-      notify(
-        "already_used",
-        "Ticket Already Used",
-        `${code} · ${ticket.holderName} · ${user?.validatorCode ?? "Gate A"}`
-      );
-    } else {
-      usedTickets.add(code.toUpperCase());
-      scanResult = {
-        status: "valid",
-        ticketId: code,
-        holderName: ticket.holderName,
-        eventName: ticket.eventName,
-      };
-    }
-
-    addScan({
-      ticketId: scanResult.ticketId,
-      holderName: scanResult.holderName,
-      eventName: scanResult.eventName,
-      status: scanResult.status,
-      gate: user?.validatorCode ?? "Gate A",
-    });
-
-    if (scanResult.status === "valid") {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } else {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    }
-
-    setResult(scanResult);
-    setProcessing(false);
     setScanning(false);
+    try {
+      const response = await validate(code, events[0].id);
+      const status = response.result === 'valid' ? 'valid' : /already used/i.test(response.reason ?? '') ? 'already_used' : 'invalid';
+      const scanResult: ScanResult = {status,ticketId:response.ticket?.id ?? 'Unknown',holderName:response.ticket?.owner ?? 'Unknown',eventName:events[0].name};
+      addScan({...scanResult,gate:'Assigned event'});
+      setResult(scanResult);
+      Haptics.notificationAsync(status === 'valid' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error).catch(()=>{});
+    } catch {
+      Alert.alert('Validation unconfirmed','No admission authorization received. Check connectivity and consult the event supervisor before admitting.');
+    } finally {busy.current=false;setProcessing(false);}
   };
 
   const handleBarCodeScanned = ({ data }: { data: string }) => {
@@ -190,7 +138,7 @@ export default function ScannerScreen() {
       icon: "checkmark-circle" as const,
       iconColor: "#22C55E",
       title: "Valid Ticket",
-      hint: "↑ Swipe up to approve · ↓ Swipe down to reject",
+      hint: "Admission recorded by server",
     },
     invalid: {
       bg: "#FEF2F2",
@@ -198,7 +146,7 @@ export default function ScannerScreen() {
       icon: "close-circle" as const,
       iconColor: "#EF4444",
       title: "Invalid Ticket",
-      hint: "↑ Approve · ↓ Reject",
+      hint: "Do not admit",
     },
     already_used: {
       bg: "#FFFBEB",
@@ -206,7 +154,7 @@ export default function ScannerScreen() {
       icon: "warning" as const,
       iconColor: "#F59E0B",
       title: "Already Used",
-      hint: "↑ Override · ↓ Deny",
+      hint: "Do not admit again",
     },
   };
 
@@ -221,7 +169,7 @@ export default function ScannerScreen() {
         center={
           <View style={s.onlineBadge}>
             <View style={s.onlineDot} />
-            <Text style={s.onlineText}>Online</Text>
+            <Text style={s.onlineText}>Server validation</Text>
           </View>
         }
       />
@@ -360,8 +308,7 @@ export default function ScannerScreen() {
             color={colors.mutedForeground}
           />
           <Text style={[s.infoText, { color: colors.mutedForeground }]}>
-            {user?.name ?? "Validator"} · {user?.validatorCode ?? ""} · TechConf
-            2026
+            {user?.name ?? "Validator"} · {user?.validatorCode ?? ""} · {events[0]?.name ?? "No assigned event"}
           </Text>
         </View>
       </View>
@@ -386,17 +333,6 @@ export default function ScannerScreen() {
                 <Text style={[s.swipeHint, { color: colors.mutedForeground }]}>
                   {resultConfig[result.status].hint}
                 </Text>
-
-                <View style={s.approveRejectRow}>
-                  <View style={[s.swipeActionHint, { backgroundColor: "#22C55E20" }]}>
-                    <Ionicons name="checkmark" size={14} color="#22C55E" />
-                    <Text style={[s.swipeActionText, { color: "#22C55E" }]}>Approve</Text>
-                  </View>
-                  <View style={[s.swipeActionHint, { backgroundColor: "#EF444420" }]}>
-                    <Ionicons name="close" size={14} color="#EF4444" />
-                    <Text style={[s.swipeActionText, { color: "#EF4444" }]}>Reject</Text>
-                  </View>
-                </View>
 
                 {result.status === "valid" ? (
                   <ValidAnimation />
@@ -486,11 +422,11 @@ export default function ScannerScreen() {
               >
                 <TextInput
                   style={[s.input, { color: colors.foreground }]}
-                  placeholder="e.g. TKT-1001"
+                  placeholder="Signed QR payload"
                   placeholderTextColor={colors.mutedForeground}
                   value={manualCode}
-                  onChangeText={(t) => setManualCode(t.toUpperCase())}
-                  autoCapitalize="characters"
+                  onChangeText={setManualCode}
+                  autoCapitalize="none"
                   autoCorrect={false}
                   autoFocus
                 />
