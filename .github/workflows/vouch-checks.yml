@@ -64,3 +64,26 @@ jobs:
         run: |
           ./gradlew projects --no-daemon
           ./gradlew :vouch-boot-clock:compileDebugKotlin --no-daemon
+  ios-native:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - name: Generate iOS native project
+        working-directory: artifacts/mobile
+        run: pnpm exec expo prebuild --platform ios --no-install
+      - name: Install native pods
+        working-directory: artifacts/mobile/ios
+        run: pod install
+      - name: Compile native clock pod
+        working-directory: artifacts/mobile/ios
+        run: |
+          xcodebuild -list -project Pods/Pods.xcodeproj
+          xcodebuild -project Pods/Pods.xcodeproj -target VouchBootClock -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
