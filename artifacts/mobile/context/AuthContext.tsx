@@ -481,7 +481,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const current=generation.current;
           try{await request('/users/me',undefined,undefined,controller.signal);if(current!==generation.current||!tokens)throw new Error('Session changed');return true;}catch(error){if(current!==generation.current||!tokens)throw new Error('Session changed');if(error instanceof TransportUnavailable)return false;if(error instanceof RequestRejected&&(error.status===401||error.status===403)){stopOffline();await clearStartupAssignment().catch(()=>{});}throw error;}finally{clearTimeout(timer);}
         },
-        validate: async (payload,eventId) => { if (!user || !tokens || !events.some(e=>e.id===eventId)) throw new Error('No authorized event session'); return request('/vouch/validate',{payload,eventId}); },
+        validate: async (payload,eventId) => { if (!user || !tokens || !events.some(e=>e.id===eventId)) throw new Error('No authorized event session'); const current=generation.current;
+          try{return await request('/vouch/validate',{payload,eventId});}catch(error){if(current===generation.current&&error instanceof RequestRejected&&(error.status===401||error.status===403)){stopOffline();await clearStartupAssignment().catch(()=>{});if(user.staffId){const assignment={userId:user.id,staffId:user.staffId,eventId};await Promise.allSettled([clearRestartGrant(assignment),clearRestartAnchor(assignment),clearOfflineDescriptor(assignment)]);}}throw error;} },
         addScan,
         toggleValidator,
         inviteValidator,
