@@ -55,9 +55,13 @@ export class OfflineStorage{
   const result=await this.db.runAsync('INSERT INTO scans(id,manifestId,duplicateTag,sealed) VALUES (?,?,?,?) ON CONFLICT(duplicateTag) DO NOTHING',scan.clientScanId,scan.manifestId,tag,sealed);
   return result.changes===1;
  }
- async pending(limit=100){
-  const rows=await this.db.getAllAsync<{id:string;sealed:string}>('SELECT id,sealed FROM scans WHERE receipt IS NULL ORDER BY rowid LIMIT ?',Math.min(100,Math.max(1,limit)));
-  return rows.map(row=>this.unseal<PendingScan>(row.sealed,'scan:'+row.id));
+ async pendingCount(){
+  const row=await this.db.getFirstAsync<{count:number}>('SELECT COUNT(*) AS count FROM scans WHERE receipt IS NULL');
+  return row?.count ?? 0;
+ }
+ async pending(limit=100,after=0){
+  const rows=await this.db.getAllAsync<{id:string;sealed:string;position:number}>('SELECT id,sealed,rowid AS position FROM scans WHERE receipt IS NULL AND rowid>? ORDER BY rowid LIMIT ?',after,Math.min(100,Math.max(1,limit)));
+  return rows.map(row=>({...this.unseal<PendingScan>(row.sealed,'scan:'+row.id),position:row.position}));
  }
  async recordReceipt(id:string,receipt:{receiptId:string;outcome:'confirmed'|'conflict'|'review';reason?:string}){
   const sealed=await this.seal(receipt,'receipt:'+id);
