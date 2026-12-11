@@ -10,10 +10,14 @@ export function syncOfflineScans(scopeHash:string,request:Request){
 }
 async function run(scopeHash:string,request:Request){
  const storage=await openOfflineStorage(scopeHash);
- const pending=await storage.pending(100);
  let processed=0;
+ let cursor=0;
+ for(let batch=0;batch<10;batch++){
+ const pending=await storage.pending(100,cursor);
+ if(!pending.length)break;
+ cursor=pending[pending.length-1].position;
  for(const manifestId of new Set(pending.map(s=>s.manifestId))){
-  const scans=pending.filter(s=>s.manifestId===manifestId);
+  const scans=pending.filter(s=>s.manifestId===manifestId).map(({position,...scan})=>scan);
   const envelope=await storage.getManifest(manifestId);
   if(!envelope)continue;
   try{
@@ -31,5 +35,6 @@ async function run(scopeHash:string,request:Request){
    }
   }catch{/* Retain pending records for authenticated retry. */}
  }
- return {processed,remainingUnconfirmed:pending.length-processed};
+ }
+ return {processed,remainingUnconfirmed:await storage.pendingCount()};
 }
