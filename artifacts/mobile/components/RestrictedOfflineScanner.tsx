@@ -27,7 +27,7 @@ export function RestrictedOfflineScanner({onExit}:{onExit:()=>void}){
    events:[{id:assignment.eventId,name:'Assigned event',date:'',venue:'',ticketsSold:0,ticketsValidated:0,status:'active'}],
    offlineStatus:{eventId:assignment.eventId,expiresAt:current.expiresAt,pending},
    admitOffline:async(payload,eventId)=>{if(eventId!==current.eventId||session.current!==current)throw new Error('Session changed');const result=await current.admit(payload);const count=await current.pendingCount();if(session.current!==current)throw new Error('Session changed');setPending(count);return result;},
-   validate:unavailable,prepareOffline:unavailable,prepareRestartAuthorization:unavailable,recoverPendingScans:unavailable,
+   probeValidationConnection:async()=>false,validate:unavailable,prepareOffline:unavailable,prepareRestartAuthorization:unavailable,recoverPendingScans:unavailable,
    addScan:()=>{},retryOfflineSync:()=>{},stopOffline:stop
   }}/>;
  }
