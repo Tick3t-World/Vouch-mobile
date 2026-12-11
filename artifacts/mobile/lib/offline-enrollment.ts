@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { challengeMessage, envelopeSchema, verifyManifest } from './offline-contract';
-import { createOfflineCrypto, loadDeviceKey, devicePublicKeyPem, signDeviceMessage } from './offline-crypto';
+import { createOfflineCrypto, loadDeviceKey, devicePublicKeyPem, deviceKeyFingerprint, signDeviceMessage } from './offline-crypto';
 
 type Request = (path:string,body:object)=>Promise<unknown>;
 const registrationSchema=z.object({id:z.string().min(1),keyFingerprint:z.string().regex(/^[a-f0-9]{64}$/)});
@@ -15,6 +15,7 @@ export async function enrollOfflineDevice(input:{eventId:string;staffId:string;u
  const seed=await loadDeviceKey(scopeHash);
  try{
   const device=registrationSchema.parse(await request('/vouch/offline/devices',{eventId:input.eventId,publicKeyPem:devicePublicKeyPem(seed)}));
+  if(device.keyFingerprint!==deviceKeyFingerprint(seed))throw new Error('Registered device key mismatch');
   const scope={eventId:input.eventId,staffId:input.staffId,deviceId:device.id};
   const challenge=challengeSchema.parse(await request('/vouch/offline/challenges',{eventId:scope.eventId,deviceId:scope.deviceId}));
   if(challenge.deviceId!==device.id||Date.parse(challenge.expiresAt)<=Date.now())throw new Error('Invalid device challenge');
