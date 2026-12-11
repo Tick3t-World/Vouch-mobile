@@ -234,17 +234,17 @@ let tokens: Tokens | null = null;
 let renewAt = 0;
 let renewal: Promise<void> | null = null;
 class TransportUnavailable extends Error {}
-async function request<T>(path:string, body?:object, method?:string):Promise<T> {
+async function request<T>(path:string, body?:object, method?:string, signal?:AbortSignal):Promise<T> {
   if (tokens && path !== '/auth/refresh' && path !== '/auth/login' && Date.now() >= renewAt) {
     const current = tokens;
-    if (!renewal) renewal = request<Tokens>('/auth/refresh',{refreshToken:current.refreshToken}).then(async next => {
+    if (!renewal) renewal = request<Tokens>('/auth/refresh',{refreshToken:current.refreshToken},undefined,signal).then(async next => {
       if (tokens !== current) throw new Error('Session changed');
       await persistSession(next.refreshToken);
       tokens = next; renewAt = Date.now()+5*60*1000;
     }).finally(()=>{renewal=null;});
     await renewal;
   }
-  const response = await fetch('https://api.tick3t.club'+path,{method:method ?? (body?'POST':'GET'),headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})}).catch(()=>{throw new TransportUnavailable('Network unavailable');});
+  const response = await fetch('https://api.tick3t.club'+path,{signal,method:method ?? (body?'POST':'GET'),headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})}).catch(()=>{throw new TransportUnavailable('Network unavailable');});
   if (!response.ok) throw new Error('Request rejected ('+response.status+')');
   if(response.status===204) return undefined as T;
   return response.json();
@@ -475,7 +475,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         probeValidationConnection:async()=>{
           if(!user||!tokens)throw new Error('No authenticated session');
-          try{await request('/users/me');return true;}catch(error){if(error instanceof TransportUnavailable)return false;throw error;}
+          const controller=new AbortController();
+          const timer=setTimeout(()=>controller.abort(),2500);
+          const current=generation.current;
+          try{await request('/users/me',undefined,undefined,controller.signal);if(current!==generation.current||!tokens)throw new Error('Session changed');return true;}catch(error){if(current!==generation.current||!tokens)throw new Error('Session changed');if(error instanceof TransportUnavailable)return false;throw error;}finally{clearTimeout(timer);}
         },
         validate: async (payload,eventId) => { if (!user || !tokens || !events.some(e=>e.id===eventId)) throw new Error('No authorized event session'); return request('/vouch/validate',{payload,eventId}); },
         addScan,
