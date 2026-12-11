@@ -56,6 +56,7 @@ export async function prepareOfflineSession(options:{
   if(!authorized())return false;
   try{return now()<enrolled.manifest.expiresAt;}catch{return false;}
  };
+ let admitting=false;
  const scheduler=startOfflineSyncScheduler(enrolled.scopeHash,guardedRequest,authorized,options.onStatus);
  return {
   eventId:assignment.eventId,
@@ -68,10 +69,13 @@ export async function prepareOfflineSession(options:{
   },
   retryNow:()=>{if(authorized())scheduler.retryNow();},
   async admit(payload:string){
-   if(!admissionAuthorized())throw new Error('Session changed');
+   if(admitting||!admissionAuthorized())throw new Error('Admission unavailable');
+   admitting=true;
+   try{
    const result=await recordProvisionalAdmission({scope:enrolled.scope,scopeHash:enrolled.scopeHash,manifestId:enrolled.manifest.manifestId,payload,trustedKeys,now,isAuthorized:admissionAuthorized});
    if(!admissionAuthorized())throw new Error('Authorization ended; admission record may require review');
    return result;
+   }finally{admitting=false;}
   },
   stop(){stopped=true;scheduler.stop();}
  };
