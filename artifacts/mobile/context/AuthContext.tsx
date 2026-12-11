@@ -1,3 +1,5 @@
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useContext, useEffect, useState } from "react";
 
@@ -199,14 +201,22 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const AUTH_KEY = "@vouch_user";
 type Tokens = {accessToken:string;refreshToken:string};
+const SESSION_KEY = 'vouch.session.v1';
+type SessionHint = {role:UserRole;validatorCode?:string};
+let hint:SessionHint|null=null;
+async function persistSession(refreshToken:string) {
+  if(Platform.OS!=='web' && hint) await SecureStore.setItemAsync(SESSION_KEY,JSON.stringify({...hint,refreshToken}));
+}
+async function clearSession(){if(Platform.OS!=='web') await SecureStore.deleteItemAsync(SESSION_KEY);}
 let tokens: Tokens | null = null;
 let renewAt = 0;
 let renewal: Promise<void> | null = null;
 async function request<T>(path:string, body?:object, method?:string):Promise<T> {
   if (tokens && path !== '/auth/refresh' && path !== '/auth/login' && Date.now() >= renewAt) {
     const current = tokens;
-    if (!renewal) renewal = request<Tokens>('/auth/refresh',{refreshToken:current.refreshToken}).then(next => {
+    if (!renewal) renewal = request<Tokens>('/auth/refresh',{refreshToken:current.refreshToken}).then(async next => {
       if (tokens !== current) throw new Error('Session changed');
+      await persistSession(next.refreshToken);
       tokens = next; renewAt = Date.now()+5*60*1000;
     }).finally(()=>{renewal=null;});
     await renewal;
@@ -225,7 +235,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [scanHistory, setScanHistory] = useState<ScanRecord[]>([]);
 
   useEffect(() => {
-    AsyncStorage.removeItem(AUTH_KEY).catch(()=>{}).finally(()=>setIsLoading(false));
+    let active=true;
+    async function restore(){
+      await AsyncStorage.removeItem(AUTH_KEY);
+      if(Platform.OS==='web') return;
+      const raw=await SecureStore.getItemAsync(SESSION_KEY);
+      if(!raw)return;
+      const saved=JSON.parse(raw) as SessionHint & {refreshToken:string};
+      if(!['organizer','validator'].includes(saved.role)) throw new Error('Invalid session');
+      hint={role:saved.role,validatorCode:saved.validatorCode};
+      tokens=await request<Tokens>('/auth/refresh',{refreshToken:saved.refreshToken});
+      renewAt=Date.now()+5*60*1000;
+      await persistSession(tokens.refreshToken);
+      const profile=await request<{email:string;role?:{role?:string};profile?:{displayName?:string}}>('/users/me');
+      let assigned:Event[];
+      if(saved.role==='organizer'){
+        if(!['organizer','admin'].includes(profile.role?.role ?? ''))throw new Error('Organizer access revoked');
+        const data=await request<{events:Event[]}|Event[]>('/vouch/events');
+        assigned=Array.isArray(data)?data:data.events;
+      }else{
+        if(!saved.validatorCode)throw new Error('Missing event code');
+        await request('/vouch/events/join',{eventCode:saved.validatorCode});
+        const e=await request<{id:string;title:string;startsAt:string;venueName?:string;locationCity?:string}>('/vouch/events/by-code/'+encodeURIComponent(saved.validatorCode));
+        assigned=[{id:e.id,name:e.title,date:e.startsAt,venue:e.venueName ?? e.locationCity ?? '',ticketsSold:0,ticketsValidated:0,status:'upcoming'}];
+      }
+      if(active){setEvents(assigned);setUser({role:saved.role,email:profile.email,name:profile.profile?.displayName ?? profile.email,validatorCode:saved.validatorCode});}
+    }
+    restore().catch(async()=>{tokens=null;hint=null;await clearSession().catch(()=>{});}).finally(()=>{if(active)setIsLoading(false);});
+    return()=>{active=false;};
   }, []);
 
   const [staffRevision,setStaffRevision] = useState(0);
@@ -274,17 +311,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const e = result.staffContext!.event;
         setEvents([{id:e.id,name:e.title,date:e.startsAt,venue:e.venueName ?? e.locationCity ?? '',ticketsSold:0,ticketsValidated:0,status:'upcoming'}]);
       }
+      hint={role,validatorCode:validatorCode?.trim().toUpperCase()};
+      await persistSession(tokens.refreshToken);
       setUser({role,email:result.user.email,name:result.user.profile?.displayName ?? result.user.email,validatorCode});
       return {success:true};
     } catch(error) {
-      tokens=null;setUser(null);setEvents([]);setValidators([]);setScanHistory([]);
+      tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);
       return {success:false,error:error instanceof Error?error.message:'Login failed'};
     }
   };
 
   const logout = async () => {
-    try {if(tokens) await request('/auth/logout',{refreshToken:tokens.refreshToken});}
-    finally {tokens=null;setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
+    try {if(renewal)await renewal.catch(()=>{});if(tokens){if(Date.now()>=renewAt)await request('/users/me');await request('/auth/logout',{refreshToken:tokens.refreshToken});}}
+    finally {tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
   };
 
   const addScan = (record: Omit<ScanRecord, "id" | "timestamp">) => {
