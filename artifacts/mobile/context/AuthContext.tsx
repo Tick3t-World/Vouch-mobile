@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getTrustedOfflineKeys } from "../lib/offline-trust";
 import { syncOfflineScans } from "../lib/offline-sync";
 import { createOfflineCrypto } from "../lib/offline-crypto";
+import { clearRestartAnchor } from "../lib/offline-restart-anchor";
 import { clearRestartGrant } from "../lib/offline-restart-storage";
 import { prepareOfflineSession } from "../lib/offline-session";
 import { saveOfflineDescriptor, readOfflineDescriptor, clearOfflineDescriptor } from "../lib/offline-session-descriptor";
@@ -375,7 +376,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     stopOffline();
-    if(user?.staffId){for(const event of events){const assignment={userId:user.id,staffId:user.staffId,eventId:event.id};await clearRestartGrant(assignment).catch(()=>{});await clearOfflineDescriptor(assignment).catch(()=>{});}}
+    if(user?.staffId){for(const event of events){const assignment={userId:user.id,staffId:user.staffId,eventId:event.id};await clearRestartGrant(assignment).catch(()=>{});await clearRestartAnchor(assignment).catch(()=>{});await clearOfflineDescriptor(assignment).catch(()=>{});}}
     try {if(renewal)await renewal.catch(()=>{});if(tokens){if(Date.now()>=renewAt)await request('/users/me');await request('/auth/logout',{refreshToken:tokens.refreshToken});}}
     finally {tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
   };
