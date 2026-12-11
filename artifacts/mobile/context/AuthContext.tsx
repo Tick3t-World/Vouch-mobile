@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getTrustedOfflineKeys } from "../lib/offline-trust";
 import { syncOfflineScans } from "../lib/offline-sync";
 import { createOfflineCrypto } from "../lib/offline-crypto";
+import { saveStartupAssignment, clearStartupAssignment } from "../lib/offline-startup-assignment";
 import { clearRestartAnchor } from "../lib/offline-restart-anchor";
 import { clearRestartGrant } from "../lib/offline-restart-storage";
 import { prepareOfflineSession } from "../lib/offline-session";
@@ -351,6 +352,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { email, password, role, validatorCode } = params;
 
     try {
+      await clearStartupAssignment();
       if (role === 'validator' && !validatorCode?.trim()) throw new Error('Event code required');
       const result = await request<Tokens & {user:{id:string;email:string;role?:{role?:string};profile?:{displayName?:string}};staffContext?:{id:string;userId:string;status:string;event:{id:string;title:string;startsAt:string;venueName?:string;locationCity?:string;status:string}}}>('/auth/login',{email,password,role,...(role==='validator'?{validatorCode:validatorCode?.trim().toUpperCase()}:{})});
       if (role==='organizer' && !['organizer','admin'].includes(result.user.role?.role ?? '')) throw new Error('Organizer access required');
@@ -376,6 +378,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     stopOffline();
+    await clearStartupAssignment().catch(()=>{});
     if(user?.staffId){for(const event of events){const assignment={userId:user.id,staffId:user.staffId,eventId:event.id};await clearRestartGrant(assignment).catch(()=>{});await clearRestartAnchor(assignment).catch(()=>{});await clearOfflineDescriptor(assignment).catch(()=>{});}}
     try {if(renewal)await renewal.catch(()=>{});if(tokens){if(Date.now()>=renewAt)await request('/users/me');await request('/auth/logout',{refreshToken:tokens.refreshToken});}}
     finally {tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
@@ -430,8 +433,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         prepareRestartAuthorization:async()=>{
           const session=offlineRef.current;
           if(!tokens||user?.role!=='validator'||!user.staffId||!session)throw new Error('Active offline session required');
+          const assignment={userId:user.id,staffId:user.staffId,eventId:session.eventId};
+          const current=generation.current;
+          await clearStartupAssignment();
           const grant=await session.prepareRestartGrant();
-          if(offlineRef.current!==session)throw new Error('Session changed');
+          if(offlineRef.current!==session||generation.current!==current)throw new Error('Session changed');
+          await saveStartupAssignment(assignment);
+          if(offlineRef.current!==session||generation.current!==current){await clearStartupAssignment();throw new Error('Session changed');}
           return grant.expiresAt;
         },
         retryOfflineSync:()=>offlineRef.current?.retryNow(),
