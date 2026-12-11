@@ -1,5 +1,5 @@
 import { createOfflineClock } from './offline-clock';
-import { verifyManifest, type Scope } from './offline-contract';
+import { verifyHistoricalManifest, type Scope } from './offline-contract';
 import { createOfflineCrypto } from './offline-crypto';
 import { enrollOfflineDevice } from './offline-enrollment';
 import { openOfflineStorage } from './offline-storage';
@@ -40,8 +40,7 @@ export async function prepareOfflineSession(options:{
   if(!envelope)throw new Error('Saved manifest unavailable');
   // Validate the cached signature and scope at its signed issuance time.
   // Expired cached manifests are never used for new admissions.
-  const cachedPayload=JSON.parse(crypto.decodeBase64UrlUtf8(envelope.payload));
-  const manifest=await verifyManifest(envelope,scope,crypto,cachedPayload.issuedAt);
+  const manifest=await verifyHistoricalManifest(envelope,scope,crypto);
   if(manifest.manifestId!==manifestId)throw new Error('Saved manifest mismatch');
   const fresh=await enrollOfflineDevice(assignment,guardedRequest,trustedKeys);
   if(fresh.scope.deviceId!==scope.deviceId)throw new Error('Cached device assignment changed');
