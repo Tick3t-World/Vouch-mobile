@@ -225,6 +225,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.removeItem(AUTH_KEY).catch(()=>{}).finally(()=>setIsLoading(false));
   }, []);
 
+  const eventKey = events.map(e=>e.id).join(',');
+  useEffect(() => {
+    if (!user || !eventKey) return;
+    let active = true;
+    let busy = false;
+    const ids = eventKey.split(',');
+    async function refreshStats() {
+      if (busy || !active) return;
+      busy = true;
+      try {
+        const results = await Promise.allSettled(ids.map(async id => ({id,stats:await request<{ticketsSold:number;validTickets:number;recentScans:Array<{id:string;ticketId?:string;createdAt:string;result:string;reason?:string;gateLocation?:string}>}>('/vouch/events/'+encodeURIComponent(id)+'/stats')})));
+        if (!active) return;
+        const successful = results.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);
+        setEvents(previous=>previous.map(e=>{const s=successful.find(x=>x.id===e.id)?.stats;return s?{...e,ticketsSold:s.ticketsSold,ticketsValidated:s.validTickets}:e;}));
+        const records: ScanRecord[] = successful.flatMap(({id,stats})=>stats.recentScans.map(s=>({id:s.id,ticketId:s.ticketId ?? 'Unknown',holderName:'Not provided',eventName:events.find(e=>e.id===id)?.name ?? '',timestamp:s.createdAt,status:s.result==='valid'?'valid':/already used/i.test(s.reason ?? '')?'already_used':'invalid',gate:s.gateLocation ?? 'Unspecified'})));
+        if(successful.length===ids.length) setScanHistory(records.sort((a,b)=>b.timestamp.localeCompare(a.timestamp)));
+      } finally {busy=false;}
+    }
+    void refreshStats();
+    const timer = setInterval(()=>void refreshStats(),15000);
+    return ()=>{active=false;clearInterval(timer);};
+  }, [user,eventKey]);
+
   const login = async (params: {
     email: string;
     password: string;
