@@ -40,3 +40,27 @@ jobs:
       - name: Audit all dependencies
         if: always()
         run: pnpm audit --audit-level high
+  android-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - name: Generate Android native project
+        working-directory: artifacts/mobile
+        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Compile local boot clock
+        working-directory: artifacts/mobile/android
+        run: |
+          ./gradlew projects --no-daemon
+          ./gradlew :vouch-boot-clock:compileDebugKotlin --no-daemon
