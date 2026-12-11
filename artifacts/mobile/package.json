@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "expo-camera": "~17.0.10",
-    "@react-navigation/bottom-tabs": "^7.15.11"
+    "@react-navigation/bottom-tabs": "^7.15.11",
+    "expo-secure-store": "~15.0.8"
   }
 }
