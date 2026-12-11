@@ -53,7 +53,7 @@ export async function prepareOfflineSession(options:{
   retryNow:()=>{if(authorized())scheduler.retryNow();},
   async admit(payload:string){
    if(!authorized())throw new Error('Session changed');
-   const result=await recordProvisionalAdmission({scope:enrolled.scope,scopeHash:enrolled.scopeHash,manifestId:enrolled.manifest.manifestId,payload,trustedKeys,now});
+   const result=await recordProvisionalAdmission({scope:enrolled.scope,scopeHash:enrolled.scopeHash,manifestId:enrolled.manifest.manifestId,payload,trustedKeys,now,isAuthorized:authorized});
    if(!authorized())throw new Error('Session changed; admission record may require review');
    return result;
   },
