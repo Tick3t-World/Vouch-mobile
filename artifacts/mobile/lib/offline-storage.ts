@@ -46,12 +46,13 @@ export class OfflineStorage{
   const row=await this.db.getFirstAsync<{sealed:string}>('SELECT sealed FROM manifests WHERE id=?',id);
   return row?this.unseal<Envelope>(row.sealed,'manifest:'+id):null;
  }
- async enqueue(scan:PendingScan){
+ async enqueue(scan:PendingScan,isAuthorized:()=>boolean){
   const sealed=await this.seal(scan,'scan:'+scan.clientScanId);
   // Keyed tag prevents exposing raw credential hashes in the SQLite index.
   const {hmac}=await import('@noble/hashes/hmac');
   const {sha256}=await import('@noble/hashes/sha256');
   const tag=base64urlnopad.encode(hmac(sha256,this.key,utf8ToBytes('duplicate:'+scan.credentialHash)));
+  if(!isAuthorized())throw new Error('Session changed');
   const result=await this.db.runAsync('INSERT INTO scans(id,manifestId,duplicateTag,sealed) VALUES (?,?,?,?) ON CONFLICT(duplicateTag) DO NOTHING',scan.clientScanId,scan.manifestId,tag,sealed);
   return result.changes===1;
  }
