@@ -42,7 +42,9 @@ const SWIPE_THRESHOLD = 80;
 export default function ScannerScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, events, validate, addScan } = useAuth();
+  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus } = useAuth();
+  const [preparing,setPreparing]=useState(false);
+  const [offlineError,setOfflineError]=useState('');
   const busy = useRef(false);
   const { notify } = useNotifications();
   const [permission, requestPermission] = useCameraPermissions();
@@ -274,6 +276,17 @@ export default function ScannerScreen() {
             </Pressable>
           </View>
 
+          <View style={{gap:8,paddingVertical:10}}>
+            <Text style={{color:colors.foreground,fontWeight:'600'}}>Offline preparation</Text>
+            <Text style={{color:colors.mutedForeground}}>Offline admission is not available in this release. Online validation remains required.</Text>
+            {offlineStatus && <Text style={{color:colors.mutedForeground}}>Manifest expires: {new Date(offlineStatus.expiresAt).toLocaleString()} · Pending scans: {offlineStatus.pending}</Text>}
+            <Pressable disabled={preparing || processing || !user?.staffId || events.length!==1} onPress={async()=>{
+              setPreparing(true);setOfflineError('');
+              try{await prepareOffline(events[0].id);}catch(error){setOfflineError(error instanceof Error?error.message:'Preparation failed');}finally{setPreparing(false);}
+            }}><Text style={{color:colors.primary,paddingVertical:8}}>{preparing?'Checking…':'Check offline availability'}</Text></Pressable>
+            {!!offlineError && <Text accessibilityRole="alert" style={{color:colors.mutedForeground}}>{offlineError}</Text>}
+            {offlineStatus && <Pressable onPress={stopOffline}><Text style={{color:colors.primary}}>Stop offline session</Text></Pressable>}
+          </View>
           <View style={s.statusRow}>
             <View style={s.statusItem}>
               <Ionicons name="shield-checkmark-outline" size={13} color="#22C55E" />
