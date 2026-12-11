@@ -22,7 +22,7 @@ jobs:
       - run: pnpm --filter @workspace/mobile run typecheck
       - run: pnpm --filter @workspace/mockup-sandbox run typecheck
 
-      - run: node --test artifacts/mobile/scripts/offline-interop.test.mjs artifacts/mobile/scripts/offline-contract.test.mjs artifacts/mobile/scripts/offline-clock.test.mjs artifacts/mobile/scripts/offline-restart.test.mjs
+      - run: node --test artifacts/mobile/scripts/offline-interop.test.mjs artifacts/mobile/scripts/offline-contract.test.mjs artifacts/mobile/scripts/offline-clock.test.mjs artifacts/mobile/scripts/offline-restart.test.mjs artifacts/mobile/scripts/offline-restart-time.test.mjs
       - run: pnpm --filter @workspace/mobile exec expo export --platform android --output-dir /tmp/vouch-android-export
   dependency-audit:
     runs-on: ubuntu-latest
