@@ -1,3 +1,4 @@
+import { createOfflineClock } from './offline-clock';
 import { verifyManifest, type Scope } from './offline-contract';
 import { createOfflineCrypto } from './offline-crypto';
 import { enrollOfflineDevice } from './offline-enrollment';
@@ -18,6 +19,7 @@ export async function prepareOfflineSession(options:{
 }){
  const {assignment,request,trustedKeys,isAuthorized}=options;
  if(!options.enabled||!isAuthorized())throw new Error('Offline mode not authorized');
+ const now=createOfflineClock();
  let stopped=false;
  const authorized=()=>!stopped&&isAuthorized();
  const guardedRequest:Request=async(path,body)=>{
@@ -34,7 +36,7 @@ export async function prepareOfflineSession(options:{
   const storage=await openOfflineStorage(scopeHash);
   const envelope=await storage.getManifest(manifestId);
   if(!envelope)throw new Error('Saved manifest unavailable');
-  const manifest=await verifyManifest(envelope,scope,crypto,Date.now());
+  const manifest=await verifyManifest(envelope,scope,crypto,now());
   if(manifest.manifestId!==manifestId)throw new Error('Saved manifest mismatch');
   return {scope,scopeHash,envelope,manifest};
  })() : await enrollOfflineDevice(assignment,guardedRequest,trustedKeys);
@@ -51,7 +53,7 @@ export async function prepareOfflineSession(options:{
   retryNow:()=>{if(authorized())scheduler.retryNow();},
   async admit(payload:string){
    if(!authorized())throw new Error('Session changed');
-   const result=await recordProvisionalAdmission({scope:enrolled.scope,scopeHash:enrolled.scopeHash,manifestId:enrolled.manifest.manifestId,payload,trustedKeys});
+   const result=await recordProvisionalAdmission({scope:enrolled.scope,scopeHash:enrolled.scopeHash,manifestId:enrolled.manifest.manifestId,payload,trustedKeys,now});
    if(!authorized())throw new Error('Session changed; admission record may require review');
    return result;
   },
