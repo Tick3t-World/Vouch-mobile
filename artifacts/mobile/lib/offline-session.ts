@@ -44,6 +44,10 @@ export async function prepareOfflineSession(options:{
  if(!authorized())throw new Error('Session changed');
  await storage.saveManifest(enrolled.manifest.manifestId,enrolled.envelope);
  if(!authorized())throw new Error('Session changed');
+ const admissionAuthorized=()=>{
+  if(!authorized())return false;
+  try{return now()<enrolled.manifest.expiresAt;}catch{return false;}
+ };
  const scheduler=startOfflineSyncScheduler(enrolled.scopeHash,guardedRequest,authorized,options.onStatus);
  return {
   eventId:assignment.eventId,
@@ -52,9 +56,9 @@ export async function prepareOfflineSession(options:{
   pendingCount:()=>{if(!authorized())throw new Error('Session changed');return storage.pendingCount();},
   retryNow:()=>{if(authorized())scheduler.retryNow();},
   async admit(payload:string){
-   if(!authorized())throw new Error('Session changed');
-   const result=await recordProvisionalAdmission({scope:enrolled.scope,scopeHash:enrolled.scopeHash,manifestId:enrolled.manifest.manifestId,payload,trustedKeys,now,isAuthorized:authorized});
-   if(!authorized())throw new Error('Session changed; admission record may require review');
+   if(!admissionAuthorized())throw new Error('Session changed');
+   const result=await recordProvisionalAdmission({scope:enrolled.scope,scopeHash:enrolled.scopeHash,manifestId:enrolled.manifest.manifestId,payload,trustedKeys,now,isAuthorized:admissionAuthorized});
+   if(!admissionAuthorized())throw new Error('Authorization ended; admission record may require review');
    return result;
   },
   stop(){stopped=true;scheduler.stop();}
