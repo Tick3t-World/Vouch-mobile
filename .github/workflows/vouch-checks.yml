@@ -74,7 +74,7 @@ jobs:
           if-no-files-found: error
   ios-native:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -95,3 +95,15 @@ jobs:
         run: |
           xcodebuild -list -project Pods/Pods.xcodeproj
           xcodebuild -project Pods/Pods.xcodeproj -target VouchBootClock -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+      - name: Build complete iOS simulator application
+        working-directory: artifacts/mobile/ios
+        run: |
+          workspace=$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -n "$workspace"
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/vouch-ios" CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vouch-ios-simulator
+          path: ${{ runner.temp }}/vouch-ios/Build/Products/Release-iphonesimulator/*.app
+          if-no-files-found: error
