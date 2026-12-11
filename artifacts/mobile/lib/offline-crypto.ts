@@ -18,6 +18,15 @@ export function createOfflineCrypto(trustedKeys: ReadonlyMap<string, Uint8Array>
     async sha256Hex(payload){return bytesToHex(sha256(utf8ToBytes(payload)));}
   };
 }
+export async function readExistingDeviceKey(scopeHash:string):Promise<Uint8Array>{
+ if(Platform.OS==='web'||!await SecureStore.isAvailableAsync())throw new Error('Native secure storage required');
+ if(!/^[a-f0-9]{64}$/.test(scopeHash))throw new Error('Invalid device key scope');
+ const stored=await SecureStore.getItemAsync('vouch.offline.key.'+scopeHash);
+ if(!stored)throw new Error('Registered device key unavailable');
+ const key=base64urlnopad.decode(stored);
+ if(key.length!==32){key.fill(0);throw new Error('Invalid stored key');}
+ return key;
+}
 const pending=new Map<string,Promise<Uint8Array>>();
 export async function loadDeviceKey(scopeHash:string):Promise<Uint8Array>{
   if(Platform.OS==='web'||!await SecureStore.isAvailableAsync())throw new Error('Native secure storage required');
