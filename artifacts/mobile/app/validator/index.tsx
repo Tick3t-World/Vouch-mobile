@@ -45,11 +45,12 @@ export default function ScannerScreen() {
   return <SharedScanner auth={auth}/>;
 }
 
-export function SharedScanner({auth}:{auth:ReturnType<typeof useAuth>}) {
+type ScannerAuth=Pick<ReturnType<typeof useAuth>,'user'|'events'|'validate'|'addScan'|'prepareOffline'|'stopOffline'|'offlineStatus'|'admitOffline'|'retryOfflineSync'|'recoverPendingScans'|'prepareRestartAuthorization'>;
+export function SharedScanner({auth,restricted=false,onExit}:{auth:ScannerAuth;restricted?:boolean;onExit?:()=>void}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans, prepareRestartAuthorization } = auth;
-  const [offlineMode,setOfflineMode]=useState(false);
+  const [offlineMode,setOfflineMode]=useState(restricted);
   const [preparing,setPreparing]=useState(false);
   const [offlineError,setOfflineError]=useState('');
   const [recoveryMessage,setRecoveryMessage]=useState('');
@@ -63,7 +64,7 @@ export function SharedScanner({auth}:{auth:ReturnType<typeof useAuth>}) {
   const [processing, setProcessing] = useState(false);
   const lastScanRef = useRef<string>("");
 
-  useEffect(()=>{if(!offlineStatus)setOfflineMode(false);},[offlineStatus]);
+  useEffect(()=>{if(!offlineStatus&&!restricted)setOfflineMode(false);},[offlineStatus,restricted]);
   const translateY = useSharedValue(300);
 
   useEffect(() => {
@@ -119,7 +120,7 @@ export function SharedScanner({auth}:{auth:ReturnType<typeof useAuth>}) {
     setProcessing(true);
     setScanning(false);
     try {
-      if(offlineMode){
+      if(offlineMode||restricted){
         const outcome=await admitOffline(code,events[0].id);
         const status=outcome.outcome==='provisional'?'valid':outcome.outcome==='local_duplicate'?'already_used':'invalid';
         setResult({status,provisional:true,ticketId:'Offline credential',holderName:'Unavailable offline',eventName:events[0].name});
@@ -292,7 +293,7 @@ export function SharedScanner({auth}:{auth:ReturnType<typeof useAuth>}) {
             </Pressable>
           </View>
 
-          <View style={{gap:8,paddingVertical:10}}>
+          {restricted ? <View style={{gap:8,paddingVertical:10}}><Text style={{color:colors.foreground}}>Offline authorization · provisional admissions only</Text><Text style={{color:colors.mutedForeground}}>Pending scans: {offlineStatus?.pending ?? 0}</Text><Pressable onPress={()=>{stopOffline();onExit?.();}}><Text style={{color:colors.primary}}>Exit and sign in online</Text></Pressable></View> : <View style={{gap:8,paddingVertical:10}}>
             <Text style={{color:colors.foreground,fontWeight:'600'}}>Offline preparation</Text>
             <Text style={{color:colors.mutedForeground}}>{offlineStatus?'Prepared manifest. Offline decisions are provisional.':'Offline admission is not available until preparation succeeds. Online validation remains required.'}</Text>
             {offlineStatus && <Text style={{color:colors.mutedForeground}}>Manifest expires: {new Date(offlineStatus.expiresAt).toLocaleString()} · Pending scans: {offlineStatus.pending}</Text>}
@@ -325,7 +326,7 @@ export function SharedScanner({auth}:{auth:ReturnType<typeof useAuth>}) {
               <Pressable onPress={retryOfflineSync}><Text style={{color:colors.primary}}>Synchronize pending scans</Text></Pressable>
               <Pressable disabled={processing} onPress={()=>{setOfflineMode(false);stopOffline();}}><Text style={{color:colors.primary}}>Stop offline session</Text></Pressable>
             </>}
-          </View>
+          </View>}
           <View style={s.statusRow}>
             <View style={s.statusItem}>
               <Ionicons name="shield-checkmark-outline" size={13} color="#22C55E" />
