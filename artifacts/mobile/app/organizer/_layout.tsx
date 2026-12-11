@@ -55,6 +55,7 @@ export default function OrganizerLayout() {
           ),
         }}
       />
+      <Tabs.Screen name="conflicts" options={{title:"Conflicts",tabBarIcon:({color,size})=><Ionicons name="alert-circle-outline" size={size} color={color}/>}} />
     </Tabs>
   );
 }
