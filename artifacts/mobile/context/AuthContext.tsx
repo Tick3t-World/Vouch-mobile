@@ -56,7 +56,8 @@ interface AuthContextValue {
   }) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   addScan: (record: Omit<ScanRecord, "id" | "timestamp">) => void;
-  toggleValidator: (id: string) => void;
+  toggleValidator: (id: string) => Promise<void>;
+  inviteValidator: (eventId:string,email:string,gateAssignment?:string) => Promise<void>;
 }
 
 const MOCK_EVENTS: Event[] = [
@@ -227,6 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.removeItem(AUTH_KEY).catch(()=>{}).finally(()=>setIsLoading(false));
   }, []);
 
+  const [staffRevision,setStaffRevision] = useState(0);
   const eventKey = events.map(e=>e.id).join(',');
   useEffect(() => {
     if (!user || !eventKey) return;
@@ -303,12 +305,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return rows.map(row=>({id:row.id,eventId,name:row.user.profile?.displayName ?? row.user.email,email:row.user.email,code:row.gateAssignment ?? 'Unassigned',active:row.status==='active',scansToday:row.scanCount ?? 0,lastSeen:row.lastActivityAt ?? 'Unknown'}));
     })).then(rows=>{if(active)setValidators(rows.flat());}).catch(()=>{if(active)setValidators([]);});
     return ()=>{active=false;};
-  },[user,eventKey]);
+  },[user,eventKey,staffRevision]);
 
-  const toggleValidator = (id: string) => {
-    // The existing toggle UI cannot safely represent server-side reactivation.
-    // Keep it read-only until explicit event-scoped management is implemented.
-    return;
+  const inviteValidator = async (eventId:string,email:string,gateAssignment?:string) => {
+    if(user?.role !== 'organizer' || !events.some(e=>e.id===eventId)) throw new Error('Organizer event required');
+    await request('/vouch/events/'+encodeURIComponent(eventId)+'/staff',{email:email.trim(),role:'validator',gateAssignment:gateAssignment?.trim() || undefined});
+    setStaffRevision(n=>n+1);
+  };
+  const toggleValidator = async (id:string) => {
+    const staff = validators.find(v=>v.id===id);
+    if(user?.role !== 'organizer' || !staff?.eventId || !staff.active) throw new Error('Only active staff can be removed here');
+    await request('/vouch/events/'+encodeURIComponent(staff.eventId)+'/staff/'+encodeURIComponent(id),undefined,'DELETE');
+    setValidators(previous=>previous.map(v=>v.id===id?{...v,active:false}:v));
+    setStaffRevision(n=>n+1);
   };
 
   return (
@@ -324,6 +333,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         validate: async (payload,eventId) => { if (!user || !tokens || !events.some(e=>e.id===eventId)) throw new Error('No authorized event session'); return request('/vouch/validate',{payload,eventId}); },
         addScan,
         toggleValidator,
+        inviteValidator,
       }}
     >
       {children}
