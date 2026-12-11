@@ -195,23 +195,23 @@ const MOCK_SCAN_HISTORY: ScanRecord[] = [
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const AUTH_KEY = "@vouch_user";
+type Tokens = {accessToken:string;refreshToken:string};
+let tokens: Tokens | null = null;
+async function request<T>(path:string, body?:object):Promise<T> {
+  const response = await fetch('https://api.tick3t.club'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  if (!response.ok) throw new Error('Request rejected ('+response.status+')');
+  return response.json();
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [events] = useState<Event[]>(MOCK_EVENTS);
-  const [validators, setValidators] = useState<Validator[]>(MOCK_VALIDATORS);
-  const [scanHistory, setScanHistory] = useState<ScanRecord[]>(MOCK_SCAN_HISTORY);
+  const [events,setEvents] = useState<Event[]>([]);
+  const [validators, setValidators] = useState<Validator[]>([]);
+  const [scanHistory, setScanHistory] = useState<ScanRecord[]>([]);
 
   useEffect(() => {
-    AsyncStorage.getItem(AUTH_KEY).then((val) => {
-      if (val) {
-        try {
-          setUser(JSON.parse(val));
-        } catch {}
-      }
-      setIsLoading(false);
-    });
+    AsyncStorage.removeItem(AUTH_KEY).catch(()=>{}).finally(()=>setIsLoading(false));
   }, []);
 
   const login = async (params: {
@@ -222,41 +222,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }): Promise<{ success: boolean; error?: string }> => {
     const { email, password, role, validatorCode } = params;
 
-    if (password !== "password") {
-      return { success: false, error: "Invalid credentials" };
-    }
-
-    if (role === "organizer") {
-      if (email !== "organizer@event.com") {
-        return { success: false, error: "Invalid organizer email" };
+    try {
+      if (role === 'validator' && !validatorCode?.trim()) throw new Error('Event code required');
+      const result = await request<Tokens & {user:{email:string;role?:{role?:string};profile?:{displayName?:string}};staffContext?:{event:{id:string;title:string;startsAt:string;venueName?:string;locationCity?:string;status:string}}}>('/auth/login',{email,password,role,...(role==='validator'?{validatorCode:validatorCode?.trim().toUpperCase()}:{})});
+      if (role==='organizer' && !['organizer','admin'].includes(result.user.role?.role ?? '')) throw new Error('Organizer access required');
+      if (role==='validator' && !result.staffContext?.event) throw new Error('Active event staff assignment required');
+      tokens = {accessToken:result.accessToken,refreshToken:result.refreshToken};
+      if (role==='organizer') {
+        const data = await request<{events:Event[]} | Event[]>('/vouch/events');
+        setEvents(Array.isArray(data)?data:data.events);
+      } else {
+        const e = result.staffContext!.event;
+        setEvents([{id:e.id,name:e.title,date:e.startsAt,venue:e.venueName ?? e.locationCity ?? '',ticketsSold:0,ticketsValidated:0,status:'upcoming'}]);
       }
-      const u: User = { role: "organizer", email, name: "Event Organizer" };
-      await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(u));
-      setUser(u);
-      return { success: true };
-    } else {
-      if (email !== "validator@event.com") {
-        return { success: false, error: "Invalid validator email" };
-      }
-      if (validatorCode !== "VAL001" && validatorCode !== "VAL002" && validatorCode !== "VAL004") {
-        return { success: false, error: "Invalid validator code" };
-      }
-      const validator = MOCK_VALIDATORS.find((v) => v.code === validatorCode);
-      const u: User = {
-        role: "validator",
-        email,
-        name: validator?.name ?? "Validator",
-        validatorCode,
-      };
-      await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(u));
-      setUser(u);
-      return { success: true };
+      setUser({role,email:result.user.email,name:result.user.profile?.displayName ?? result.user.email,validatorCode});
+      return {success:true};
+    } catch(error) {
+      tokens=null;setUser(null);setEvents([]);setValidators([]);setScanHistory([]);
+      return {success:false,error:error instanceof Error?error.message:'Login failed'};
     }
   };
 
   const logout = async () => {
-    await AsyncStorage.removeItem(AUTH_KEY);
-    setUser(null);
+    try {if(tokens) await request('/auth/logout',{refreshToken:tokens.refreshToken});}
+    finally {tokens=null;setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
   };
 
   const addScan = (record: Omit<ScanRecord, "id" | "timestamp">) => {
