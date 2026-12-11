@@ -1,3 +1,4 @@
+import { obtainRestartGrant } from './offline-restart-enrollment';
 import { createOfflineClock } from './offline-clock';
 import { verifyHistoricalManifest, type Scope } from './offline-contract';
 import { createOfflineCrypto } from './offline-crypto';
@@ -61,6 +62,10 @@ export async function prepareOfflineSession(options:{
   restoreDescriptor:{scope:enrolled.scope,manifestId:enrolled.manifest.manifestId},
   expiresAt:enrolled.manifest.expiresAt,
   pendingCount:()=>{if(!authorized())throw new Error('Session changed');return storage.pendingCount();},
+  async prepareRestartGrant(){
+   if(!admissionAuthorized())throw new Error('Active offline manifest required');
+   return obtainRestartGrant(assignment,enrolled.scope,enrolled.manifest,guardedRequest,trustedKeys,admissionAuthorized);
+  },
   retryNow:()=>{if(authorized())scheduler.retryNow();},
   async admit(payload:string){
    if(!admissionAuthorized())throw new Error('Session changed');
