@@ -18,10 +18,13 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --lockfile-only --no-frozen-lockfile
+      - run: git diff -- pnpm-lock.yaml > vouch-lock.patch
       - uses: actions/upload-artifact@v4
         with:
           name: vouch-lockfile
-          path: pnpm-lock.yaml
+          path: |
+            pnpm-lock.yaml
+            vouch-lock.patch
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck:libs
       - run: pnpm --filter @workspace/mobile run typecheck
