@@ -28,6 +28,7 @@ export interface Validator {
   active: boolean;
   scansToday: number;
   lastSeen: string;
+  eventId?: string;
 }
 
 export interface ScanRecord {
@@ -200,7 +201,7 @@ type Tokens = {accessToken:string;refreshToken:string};
 let tokens: Tokens | null = null;
 let renewAt = 0;
 let renewal: Promise<void> | null = null;
-async function request<T>(path:string, body?:object):Promise<T> {
+async function request<T>(path:string, body?:object, method?:string):Promise<T> {
   if (tokens && path !== '/auth/refresh' && path !== '/auth/login' && Date.now() >= renewAt) {
     const current = tokens;
     if (!renewal) renewal = request<Tokens>('/auth/refresh',{refreshToken:current.refreshToken}).then(next => {
@@ -209,8 +210,9 @@ async function request<T>(path:string, body?:object):Promise<T> {
     }).finally(()=>{renewal=null;});
     await renewal;
   }
-  const response = await fetch('https://api.tick3t.club'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const response = await fetch('https://api.tick3t.club'+path,{method:method ?? (body?'POST':'GET'),headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})});
   if (!response.ok) throw new Error('Request rejected ('+response.status+')');
+  if(response.status===204) return undefined as T;
   return response.json();
 }
 
@@ -292,10 +294,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setScanHistory((prev) => [newRecord, ...prev]);
   };
 
+  useEffect(() => {
+    if(user?.role !== 'organizer' || !eventKey) return;
+    let active = true;
+    const ids = eventKey.split(',');
+    Promise.all(ids.map(async eventId => {
+      const rows = await request<Array<{id:string;status:string;scanCount?:number;lastActivityAt?:string;gateAssignment?:string;user:{email:string;profile?:{displayName?:string}}}>>('/vouch/events/'+encodeURIComponent(eventId)+'/staff');
+      return rows.map(row=>({id:row.id,eventId,name:row.user.profile?.displayName ?? row.user.email,email:row.user.email,code:row.gateAssignment ?? 'Unassigned',active:row.status==='active',scansToday:row.scanCount ?? 0,lastSeen:row.lastActivityAt ?? 'Unknown'}));
+    })).then(rows=>{if(active)setValidators(rows.flat());}).catch(()=>{if(active)setValidators([]);});
+    return ()=>{active=false;};
+  },[user,eventKey]);
+
   const toggleValidator = (id: string) => {
-    setValidators((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, active: !v.active } : v))
-    );
+    // The existing toggle UI cannot safely represent server-side reactivation.
+    // Keep it read-only until explicit event-scoped management is implemented.
+    return;
   };
 
   return (
