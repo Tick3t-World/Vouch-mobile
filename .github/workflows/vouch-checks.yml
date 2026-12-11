@@ -59,6 +59,7 @@ jobs:
       - name: Inspect Expo archive extraction compatibility
         run: |
           find node_modules/.pnpm -path '*/node_modules/@expo/cli/build/src/utils/npm.js' -type f -print -exec sed -n '155,205p' {} \;
+          find node_modules/.pnpm -path '*/node_modules/tar/dist/commonjs/server/index.d.ts' -type f -print -exec grep -n -C 5 'extract' {} \;
           find node_modules/.pnpm -path '*/node_modules/tar/package.json' -type f -print -exec node -e 'const p=require(require("path").resolve(process.argv[1])); console.log(p.version,p.exports)' {} \;
       - name: Generate Android native project
         working-directory: artifacts/mobile
