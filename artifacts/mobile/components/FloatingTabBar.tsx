@@ -59,9 +59,13 @@ export function FloatingTabBar({
           return (
             <TabItem
               key={route.key}
+              label={options.title ?? route.name}
               isFocused={isFocused}
               icon={icon}
-              onPress={onPress}
+              accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{selected:isFocused}}
+      onPress={onPress}
               activeChipColor={colors.primary}
             />
           );
@@ -72,11 +76,13 @@ export function FloatingTabBar({
 }
 
 function TabItem({
+  label,
   isFocused,
   icon,
   onPress,
   activeChipColor,
 }: {
+  label: string;
   isFocused: boolean;
   icon: React.ReactNode;
   onPress: () => void;
@@ -135,11 +141,14 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
   chip: {
-    width: 52,
+    width: "100%",
+    maxWidth: 52,
     height: 40,
     borderRadius: 20,
     alignItems: "center",
