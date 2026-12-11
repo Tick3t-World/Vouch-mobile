@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getTrustedOfflineKeys } from "../lib/offline-trust";
 import { prepareOfflineSession } from "../lib/offline-session";
-import { saveOfflineDescriptor } from "../lib/offline-session-descriptor";
+import { saveOfflineDescriptor, readOfflineDescriptor, clearOfflineDescriptor } from "../lib/offline-session-descriptor";
 import React, { createContext, useContext, useEffect, useState, useRef } from "react";
 
 export type UserRole = "organizer" | "validator";
@@ -53,7 +53,7 @@ export type OfflineConflict={id:string;ticketId:string|null;outcome:string;reaso
 interface AuthContextValue {
   listOfflineConflicts:(eventId:string,cursor?:string)=>Promise<{items:OfflineConflict[];nextCursor:string|null}>;
   reviewOfflineConflict:(eventId:string,receiptId:string,decision:'acknowledged'|'escalated'|'denied',notes:string)=>Promise<void>;
-  prepareOffline: (eventId:string)=>Promise<void>;
+  prepareOffline: (eventId:string,restoreCached?:boolean)=>Promise<void>;
   retryOfflineSync: ()=>void;
   admitOffline: (payload:string,eventId:string)=>ReturnType<OfflineSession['admit']>;
   stopOffline: ()=>void;
@@ -312,7 +312,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return ()=>{active=false;clearInterval(timer);};
   }, [user,eventKey]);
 
-  const prepareOffline=async(eventId:string)=>{
+  const prepareOffline=async(eventId:string,restoreCached=false)=>{
     // Release gate: independently pinned keys must be provisioned in a future build.
     const trustedKeys=getTrustedOfflineKeys();
     if(!trustedKeys.size)throw new Error('Offline admission is not enabled in this build');
@@ -321,7 +321,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const current=generation.current;
     const assignment={userId:user.id,staffId:user.staffId,eventId};
     const authorized=()=>generation.current===current&&!!tokens;
-    const session=await prepareOfflineSession({assignment,request:(path,body)=>request(path,body),trustedKeys,enabled:true,isAuthorized:authorized,onStatus:s=>{if(authorized())setOfflineStatus(prev=>prev?{...prev,pending:s.remainingUnconfirmed}:prev);}});
+    const restore=restoreCached?await readOfflineDescriptor(assignment):undefined;
+    if(restoreCached&&!restore)throw new Error('No cached offline session');
+    if(!authorized())throw new Error('Session changed');
+    const session=await prepareOfflineSession({restore:restore??undefined,assignment,request:(path,body)=>request(path,body),trustedKeys,enabled:true,isAuthorized:authorized,onStatus:s=>{if(authorized())setOfflineStatus(prev=>prev?{...prev,pending:s.remainingUnconfirmed}:prev);}});
     try{
       if(!authorized())throw new Error('Session changed');
       await saveOfflineDescriptor(assignment,session.restoreDescriptor);
@@ -367,6 +370,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     stopOffline();
+    if(user?.staffId){for(const event of events)await clearOfflineDescriptor({userId:user.id,staffId:user.staffId,eventId:event.id}).catch(()=>{});}
     try {if(renewal)await renewal.catch(()=>{});if(tokens){if(Date.now()>=renewAt)await request('/users/me');await request('/auth/logout',{refreshToken:tokens.refreshToken});}}
     finally {tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);await AsyncStorage.removeItem(AUTH_KEY);}
   };
