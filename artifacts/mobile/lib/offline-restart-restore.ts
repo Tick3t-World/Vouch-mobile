@@ -5,7 +5,7 @@ import { sampleNativeRestartTime } from './offline-native-time';
 import { restartTime } from './offline-restart-time';
 import { verifyRestartGrant } from './offline-restart-grant';
 import { verifyManifest } from './offline-contract';
-import { createOfflineCrypto, loadDeviceKey, deviceKeyFingerprint } from './offline-crypto';
+import { createOfflineCrypto, readExistingDeviceKey, deviceKeyFingerprint } from './offline-crypto';
 import { openOfflineStorage } from './offline-storage';
 type Assignment={userId:string;eventId:string;staffId:string};
 // Internal only. Caller must independently establish local user identity.
@@ -19,7 +19,7 @@ export async function restoreRestartAuthorization(a:Assignment,keys:ReadonlyMap<
  const now=()=>restartTime(anchor,sampleNativeRestartTime());
  const crypto=createOfflineCrypto(keys);
  const scopeHash=await crypto.sha256Hex(JSON.stringify(['vouch-device',a.userId,a.eventId,a.staffId]));
- const seed=await loadDeviceKey(scopeHash);
+ const seed=await readExistingDeviceKey(scopeHash);
  try{
   const grant=await verifyRestartGrant(envelope,{...descriptor.scope,userId:a.userId,manifestId:descriptor.manifestId,keyFingerprint:deviceKeyFingerprint(seed)},crypto,now());
   const storage=await openOfflineStorage(scopeHash);
