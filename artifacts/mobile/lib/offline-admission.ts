@@ -26,7 +26,7 @@ export async function recordProvisionalAdmission(input:{
   const scan={manifestId:manifest.manifestId,clientScanId:Crypto.randomUUID(),credentialHash,capturedAt};
   const signature=signDeviceMessage(seed,scanMessage(scan));
   if(!input.isAuthorized())throw new Error('Session changed');
-  const inserted=await storage.enqueue({...scan,signature});
+  const inserted=await storage.enqueue({...scan,signature},input.isAuthorized);
   return inserted?{outcome:'provisional' as const,clientScanId:scan.clientScanId}:{outcome:'local_duplicate' as const};
  }finally{seed.fill(0);}
 }
