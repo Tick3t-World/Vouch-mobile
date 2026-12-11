@@ -6,6 +6,8 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 export type UserRole = "organizer" | "validator";
 
 export interface User {
+  id: string;
+  staffId?: string;
   role: UserRole;
   email: string;
   name: string;
@@ -247,19 +249,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       tokens=await request<Tokens>('/auth/refresh',{refreshToken:saved.refreshToken});
       renewAt=Date.now()+5*60*1000;
       await persistSession(tokens.refreshToken);
-      const profile=await request<{email:string;role?:{role?:string};profile?:{displayName?:string}}>('/users/me');
+      const profile=await request<{id:string;email:string;role?:{role?:string};profile?:{displayName?:string}}>('/users/me');
       let assigned:Event[];
+      let staffId:string|undefined;
       if(saved.role==='organizer'){
         if(!['organizer','admin'].includes(profile.role?.role ?? ''))throw new Error('Organizer access revoked');
         const data=await request<{events:Event[]}|Event[]>('/vouch/events');
         assigned=Array.isArray(data)?data:data.events;
       }else{
         if(!saved.validatorCode)throw new Error('Missing event code');
-        await request('/vouch/events/join',{eventCode:saved.validatorCode});
+        const staff=await request<{id:string;userId:string;eventId:string;status:string}>('/vouch/events/join',{eventCode:saved.validatorCode});
+        if(staff.userId!==profile.id||staff.status!=='active')throw new Error('Invalid staff assignment');
+        staffId=staff.id;
         const e=await request<{id:string;title:string;startsAt:string;venueName?:string;locationCity?:string}>('/vouch/events/by-code/'+encodeURIComponent(saved.validatorCode));
+        if(e.id!==staff.eventId)throw new Error('Event assignment mismatch');
         assigned=[{id:e.id,name:e.title,date:e.startsAt,venue:e.venueName ?? e.locationCity ?? '',ticketsSold:0,ticketsValidated:0,status:'upcoming'}];
       }
-      if(active){setEvents(assigned);setUser({role:saved.role,email:profile.email,name:profile.profile?.displayName ?? profile.email,validatorCode:saved.validatorCode});}
+      if(active){setEvents(assigned);setUser({id:profile.id,staffId,role:saved.role,email:profile.email,name:profile.profile?.displayName ?? profile.email,validatorCode:saved.validatorCode});}
     }
     restore().catch(async()=>{tokens=null;hint=null;await clearSession().catch(()=>{});}).finally(()=>{if(active)setIsLoading(false);});
     return()=>{active=false;};
@@ -299,9 +305,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     try {
       if (role === 'validator' && !validatorCode?.trim()) throw new Error('Event code required');
-      const result = await request<Tokens & {user:{email:string;role?:{role?:string};profile?:{displayName?:string}};staffContext?:{event:{id:string;title:string;startsAt:string;venueName?:string;locationCity?:string;status:string}}}>('/auth/login',{email,password,role,...(role==='validator'?{validatorCode:validatorCode?.trim().toUpperCase()}:{})});
+      const result = await request<Tokens & {user:{id:string;email:string;role?:{role?:string};profile?:{displayName?:string}};staffContext?:{id:string;userId:string;status:string;event:{id:string;title:string;startsAt:string;venueName?:string;locationCity?:string;status:string}}}>('/auth/login',{email,password,role,...(role==='validator'?{validatorCode:validatorCode?.trim().toUpperCase()}:{})});
       if (role==='organizer' && !['organizer','admin'].includes(result.user.role?.role ?? '')) throw new Error('Organizer access required');
-      if (role==='validator' && !result.staffContext?.event) throw new Error('Active event staff assignment required');
+      if (role==='validator' && (!result.staffContext?.event || result.staffContext.userId!==result.user.id || result.staffContext.status!=='active')) throw new Error('Active event staff assignment required');
       tokens = {accessToken:result.accessToken,refreshToken:result.refreshToken};
       renewAt = Date.now()+5*60*1000;
       if (role==='organizer') {
@@ -313,7 +319,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       hint={role,validatorCode:validatorCode?.trim().toUpperCase()};
       await persistSession(tokens.refreshToken);
-      setUser({role,email:result.user.email,name:result.user.profile?.displayName ?? result.user.email,validatorCode});
+      setUser({id:result.user.id,staffId:role==='validator'?result.staffContext?.id:undefined,role,email:result.user.email,name:result.user.profile?.displayName ?? result.user.email,validatorCode});
       return {success:true};
     } catch(error) {
       tokens=null;hint=null;await clearSession().catch(()=>{});setUser(null);setEvents([]);setValidators([]);setScanHistory([]);
