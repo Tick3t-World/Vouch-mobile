@@ -26,6 +26,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { AlreadyUsedAnimation, InvalidAnimation, ValidAnimation } from "@/components/ResultAnimation";
 import { ScannerOverlay } from "@/components/ScannerOverlay";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
+import { selectValidationMode } from "@/lib/validation-mode";
 import { useAuth } from "@/context/AuthContext";
 import { useNotifications } from "@/context/NotificationContext";
 import { useColors } from "@/hooks/useColors";
@@ -120,8 +121,9 @@ export function SharedScanner({auth,restricted=false,onExit}:{auth:ScannerAuth;r
     setProcessing(true);
     setScanning(false);
     try {
-      const connected=restricted?false:await probeValidationConnection();
-      const useOffline=!connected;
+      const mode=await selectValidationMode({restricted,prepared:!!offlineStatus,probe:probeValidationConnection});
+      const useOffline=mode==='offline';
+      const connected=!useOffline;
       setOfflineMode(useOffline);
       if(useOffline&&!offlineStatus)throw new Error('No prepared offline authorization');
       if(connected)retryOfflineSync();
