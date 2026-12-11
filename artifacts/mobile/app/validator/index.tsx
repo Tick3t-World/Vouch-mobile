@@ -41,9 +41,14 @@ type ScanResult = {
 const SWIPE_THRESHOLD = 80;
 
 export default function ScannerScreen() {
+  const auth=useAuth();
+  return <SharedScanner auth={auth}/>;
+}
+
+export function SharedScanner({auth}:{auth:ReturnType<typeof useAuth>}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans, prepareRestartAuthorization } = useAuth();
+  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans, prepareRestartAuthorization } = auth;
   const [offlineMode,setOfflineMode]=useState(false);
   const [preparing,setPreparing]=useState(false);
   const [offlineError,setOfflineError]=useState('');
