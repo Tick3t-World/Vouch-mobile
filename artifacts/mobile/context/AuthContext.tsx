@@ -1,3 +1,4 @@
+import { TICK3T_API_URL } from '@/constants/api';
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -245,7 +246,7 @@ async function request<T>(path:string, body?:object, method?:string, signal?:Abo
     }).finally(()=>{renewal=null;});
     await renewal;
   }
-  const response = await fetch('https://api.tick3t.club'+path,{signal,method:method ?? (body?'POST':'GET'),headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})}).catch(()=>{throw new TransportUnavailable('Network unavailable');});
+  const response = await fetch(TICK3T_API_URL+path,{signal,method:method ?? (body?'POST':'GET'),headers:{...(body?{'Content-Type':'application/json'}:{}),...(tokens?{Authorization:'Bearer '+tokens.accessToken}:{})},...(body?{body:JSON.stringify(body)}:{})}).catch(()=>{throw new TransportUnavailable('Network unavailable');});
   if (!response.ok) throw new RequestRejected(response.status);
   if(response.status===204) return undefined as T;
   return response.json();
