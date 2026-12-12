@@ -1,0 +1,10 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'club.tick3t.vouchclock'
+version = '1.0.0'
+android {
+  namespace "club.tick3t.vouchclock"
+  defaultConfig { versionCode 1; versionName "1.0.0" }
+}

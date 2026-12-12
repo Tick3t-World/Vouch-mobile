@@ -1,8 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import React from "react";
+import React, {useState} from "react";
 import {
   Platform,
+  Alert,
+  TextInput,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,7 +22,12 @@ import { useColors } from "@/hooks/useColors";
 export default function ValidatorsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { validators, toggleValidator } = useAuth();
+  const { validators, toggleValidator, inviteValidator, events } = useAuth();
+  const [showInvite,setShowInvite]=useState(false);
+  const [eventId,setEventId]=useState('');
+  const [email,setEmail]=useState('');
+  const [gate,setGate]=useState('');
+  const [busy,setBusy]=useState(false);
 
   const activeCount = validators.filter((v) => v.active).length;
   const totalScans = validators.reduce((a, v) => a + v.scansToday, 0);
@@ -165,7 +172,7 @@ export default function ValidatorsScreen() {
       <View style={s.subHeader}>
         <View style={s.titleRow}>
           <Text style={s.screenTitle}>Team</Text>
-          <Pressable style={({ pressed }) => [s.addBtn, pressed && { opacity: 0.8 }]}>
+          <Pressable onPress={()=>setShowInvite(v=>!v)} style={({ pressed }) => [s.addBtn, pressed && { opacity: 0.8 }]}>
             <Ionicons name="add" size={16} color="#fff" />
             <Text style={s.addBtnText}>Invite</Text>
           </Pressable>
@@ -181,12 +188,19 @@ export default function ValidatorsScreen() {
           </View>
           <View style={s.sumCard}>
             <Text style={[s.sumVal, { color: colors.primary }]}>{totalScans}</Text>
-            <Text style={s.sumLbl}>Scans Today</Text>
+            <Text style={s.sumLbl}>Total Scans</Text>
           </View>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        {showInvite && <View style={{gap:10,marginBottom:20}}>
+          <Text style={s.sectionLabel}>Select event</Text>
+          {events.map(e=><Pressable key={e.id} onPress={()=>setEventId(e.id)}><Text style={{color:eventId===e.id?colors.primary:colors.foreground,padding:8}}>{eventId===e.id?'✓ ':''}{e.name}</Text></Pressable>)}
+          <TextInput value={email} onChangeText={setEmail} placeholder="Tick3t account email" autoCapitalize="none" keyboardType="email-address" style={{color:colors.foreground,padding:12,borderWidth:1,borderColor:colors.border}}/>
+          <TextInput value={gate} onChangeText={setGate} placeholder="Gate assignment (optional)" style={{color:colors.foreground,padding:12,borderWidth:1,borderColor:colors.border}}/>
+          <Pressable disabled={busy || !eventId || !email.trim()} style={s.addBtn} onPress={async()=>{setBusy(true);try{await inviteValidator(eventId,email,gate);setShowInvite(false);setEmail('');setGate('');Alert.alert('Staff assignment saved');}catch(e){Alert.alert('Unable to assign staff',e instanceof Error?e.message:'Try again');}finally{setBusy(false);}}}><Text style={s.addBtnText}>{busy?'Saving…':'Assign validator'}</Text></Pressable>
+        </View>}
         <Text style={s.sectionLabel}>Validators</Text>
         {validators.map((v, i) => (
           <View key={v.id} style={s.card}>
@@ -195,15 +209,15 @@ export default function ValidatorsScreen() {
             </View>
             <View style={s.info}>
               <Text style={s.name}>{v.name}</Text>
-              <Text style={s.code}>{v.code} · {v.email}</Text>
+              <Text style={s.code}>{events.find(e=>e.id===v.eventId)?.name ?? 'Event'} · {v.code} · {v.email}</Text>
               <Text style={[s.lastSeen, { marginTop: 3 }]}>Last seen {v.lastSeen}</Text>
             </View>
             <View style={s.right}>
               <Switch
                 value={v.active}
+                disabled={!v.active || busy}
                 onValueChange={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  toggleValidator(v.id);
+                  Alert.alert('Remove event access?',v.name,[{text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:async()=>{setBusy(true);try{await toggleValidator(v.id);}catch(e){Alert.alert('Unable to remove staff',e instanceof Error?e.message:'Try again');}finally{setBusy(false);}}}]);
                 }}
                 trackColor={{ false: colors.muted, true: colors.success }}
                 thumbColor="#fff"

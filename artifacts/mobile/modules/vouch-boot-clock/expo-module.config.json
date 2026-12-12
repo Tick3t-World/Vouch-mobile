@@ -1,0 +1,16 @@
+{
+  "platforms": [
+    "android",
+    "apple"
+  ],
+  "android": {
+    "modules": [
+      "club.tick3t.vouchclock.VouchBootClockModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "VouchBootClockModule"
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -15,6 +15,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RestrictedOfflineScanner } from "@/components/RestrictedOfflineScanner";
+import { readStartupAssignment } from "@/lib/offline-startup-assignment";
+import { getTrustedOfflineKeys } from "@/lib/offline-trust";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
 import { VouchLogo } from "@/components/VouchLogo";
 import { useAuth, UserRole } from "@/context/AuthContext";
@@ -23,7 +26,10 @@ import { useColors } from "@/hooks/useColors";
 export default function LoginScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { login } = useAuth();
+  const { login, user, isLoading } = useAuth();
+  const [offlineAvailable,setOfflineAvailable]=useState(false);
+  const [offlineOpen,setOfflineOpen]=useState(false);
+  useEffect(()=>{let active=true;if(!user&&!isLoading&&Platform.OS==="android"&&getTrustedOfflineKeys().size){readStartupAssignment().then(a=>{if(active)setOfflineAvailable(!!a);}).catch(()=>{if(active)setOfflineAvailable(false);});}else{setOfflineAvailable(false);setOfflineOpen(false);}return()=>{active=false;};},[user,isLoading]);
 
   const [role, setRole] = useState<UserRole>("organizer");
   const [email, setEmail] = useState("");
@@ -69,6 +75,8 @@ export default function LoginScreen() {
   };
 
   const isOrganizer = role === "organizer";
+
+  if(offlineOpen&&!user&&!isLoading)return <RestrictedOfflineScanner onExit={()=>setOfflineOpen(false)}/>;
 
   return (
     <KeyboardAvoidingView
@@ -249,6 +257,7 @@ export default function LoginScreen() {
               )}
             </Pressable>
 
+            {offlineAvailable&&!loading&&<Pressable accessibilityRole="button" onPress={()=>{setPassword("");setOfflineOpen(true);}} style={{paddingVertical:14}}><Text style={{color:colors.primary,textAlign:"center"}}>Resume prepared offline scanner</Text></Pressable>}
             <Text style={[s.demo, { color: colors.mutedForeground }]}>
               {isOrganizer
                 ? "Demo: organizer@event.com / password"

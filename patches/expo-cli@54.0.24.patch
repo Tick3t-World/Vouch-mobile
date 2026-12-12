@@ -1,0 +1,15 @@
+diff --git a/build/src/utils/npm.js b/build/src/utils/npm.js
+--- a/build/src/utils/npm.js
++++ b/build/src/utils/npm.js
+@@ -187,7 +187,9 @@
+-    await pipeline(stream, transformStream, (0, _tar().extract)({
++    const extraction = (0, _tar().extract)({
++        input: transformStream,
+         cwd,
+         filter,
+         onentry: (0, _createFileTransform.createEntryResolver)(name),
+         strip: strip ?? 1
+-    }, fileList));
++    }, fileList);
++    await Promise.all([pipeline(stream, transformStream), extraction]);
+     return hash.digest('hex');

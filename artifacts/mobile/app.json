@@ -34,6 +34,12 @@
         {
           "cameraPermission": "Allow Vouch to access your camera to scan tickets."
         }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Allow Vouch to verify your identity before restoring offline admission authorization."
+        }
       ]
     ],
     "experiments": {

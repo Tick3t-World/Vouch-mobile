@@ -1,0 +1,112 @@
+name: Vouch checks
+on:
+  pull_request:
+  push:
+    branches: [fix/central-vouch-auth]
+concurrency:
+  group: vouch-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck:libs
+      - run: pnpm --filter @workspace/mobile run typecheck
+      - run: pnpm --filter @workspace/mockup-sandbox run typecheck
+
+      - run: node --test artifacts/mobile/scripts/offline-interop.test.mjs artifacts/mobile/scripts/offline-contract.test.mjs artifacts/mobile/scripts/offline-clock.test.mjs artifacts/mobile/scripts/offline-restart.test.mjs artifacts/mobile/scripts/offline-restart-time.test.mjs artifacts/mobile/scripts/validation-mode.test.mjs
+      - run: pnpm --filter @workspace/mobile exec expo export --platform android --output-dir /tmp/vouch-android-export
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
+      - name: Audit all dependencies
+        if: always()
+        run: pnpm audit --audit-level high
+  android-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - name: Generate Android native project
+        working-directory: artifacts/mobile
+        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Compile local boot clock
+        working-directory: artifacts/mobile/android
+        run: |
+          ./gradlew projects --no-daemon
+          ./gradlew :vouch-boot-clock:compileDebugKotlin --no-daemon
+      - name: Assemble complete Android debug application
+        working-directory: artifacts/mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vouch-android-debug
+          path: artifacts/mobile/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  ios-native:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - name: Generate iOS native project
+        working-directory: artifacts/mobile
+        run: pnpm exec expo prebuild --platform ios --no-install
+      - name: Install native pods
+        working-directory: artifacts/mobile/ios
+        run: pod install
+      - name: Compile native clock pod
+        working-directory: artifacts/mobile/ios
+        run: |
+          xcodebuild -list -project Pods/Pods.xcodeproj
+          xcodebuild -project Pods/Pods.xcodeproj -target VouchBootClock -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+      - name: Build complete iOS simulator application
+        working-directory: artifacts/mobile/ios
+        run: |
+          workspace=$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -n "$workspace"
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/vouch-ios" CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vouch-ios-simulator
+          path: ${{ runner.temp }}/vouch-ios/Build/Products/Release-iphonesimulator/*.app
+          if-no-files-found: error

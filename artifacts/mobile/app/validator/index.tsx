@@ -4,6 +4,7 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Platform,
   Pressable,
@@ -25,35 +26,36 @@ import { AppHeader } from "@/components/AppHeader";
 import { AlreadyUsedAnimation, InvalidAnimation, ValidAnimation } from "@/components/ResultAnimation";
 import { ScannerOverlay } from "@/components/ScannerOverlay";
 import { ThemeToggleButton } from "@/components/ThemeToggleButton";
+import { selectValidationMode } from "@/lib/validation-mode";
 import { useAuth } from "@/context/AuthContext";
 import { useNotifications } from "@/context/NotificationContext";
 import { useColors } from "@/hooks/useColors";
 
 type ScanResult = {
   status: "valid" | "invalid" | "already_used";
+  provisional?: boolean;
   ticketId: string;
   holderName: string;
   eventName: string;
 };
 
-const MOCK_TICKETS: Record<
-  string,
-  { holderName: string; eventName: string; used: boolean }
-> = {
-  "TKT-1001": { holderName: "Alice Morgan", eventName: "TechConf 2026", used: false },
-  "TKT-1002": { holderName: "Bob Turner", eventName: "TechConf 2026", used: false },
-  "TKT-1003": { holderName: "Carol White", eventName: "TechConf 2026", used: true },
-  "TKT-9999": { holderName: "Unknown", eventName: "TechConf 2026", used: false },
-};
-
-const usedTickets = new Set<string>(["TKT-1003"]);
-
 const SWIPE_THRESHOLD = 80;
 
 export default function ScannerScreen() {
+  const auth=useAuth();
+  return <SharedScanner auth={auth}/>;
+}
+
+type ScannerAuth=Pick<ReturnType<typeof useAuth>,'user'|'events'|'validate'|'addScan'|'prepareOffline'|'stopOffline'|'offlineStatus'|'admitOffline'|'retryOfflineSync'|'recoverPendingScans'|'prepareRestartAuthorization'|'probeValidationConnection'>;
+export function SharedScanner({auth,restricted=false,onExit}:{auth:ScannerAuth;restricted?:boolean;onExit?:()=>void}) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, addScan } = useAuth();
+  const { user, events, validate, addScan, prepareOffline, stopOffline, offlineStatus, admitOffline, retryOfflineSync, recoverPendingScans, prepareRestartAuthorization, probeValidationConnection } = auth;
+  const [offlineMode,setOfflineMode]=useState(restricted);
+  const [preparing,setPreparing]=useState(false);
+  const [offlineError,setOfflineError]=useState('');
+  const [recoveryMessage,setRecoveryMessage]=useState('');
+  const busy = useRef(false);
   const { notify } = useNotifications();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
@@ -63,6 +65,7 @@ export default function ScannerScreen() {
   const [processing, setProcessing] = useState(false);
   const lastScanRef = useRef<string>("");
 
+  useEffect(()=>{if(!offlineStatus&&!restricted)setOfflineMode(false);},[offlineStatus,restricted]);
   const translateY = useSharedValue(300);
 
   useEffect(() => {
@@ -79,6 +82,7 @@ export default function ScannerScreen() {
   };
 
   const handleApprove = () => {
+    if (result?.status !== 'valid') return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setResult(null);
     lastScanRef.current = "";
@@ -110,65 +114,35 @@ export default function ScannerScreen() {
   }));
 
   const processTicket = async (code: string) => {
-    if (processing || code === lastScanRef.current) return;
+    if (busy.current || code === lastScanRef.current) return;
+    if (!user || user.role !== 'validator' || events.length !== 1) { Alert.alert('No authorized event','Sign in to your assigned event first.'); return; }
+    busy.current = true;
     lastScanRef.current = code;
     setProcessing(true);
-    await new Promise((r) => setTimeout(r, 600));
-
-    const ticket = MOCK_TICKETS[code.toUpperCase()];
-    let scanResult: ScanResult;
-
-    if (!ticket) {
-      scanResult = {
-        status: "invalid",
-        ticketId: code,
-        holderName: "Unknown",
-        eventName: "TechConf 2026",
-      };
-      notify(
-        "fraud",
-        "Fraudulent Ticket Detected",
-        `${code} · ${user?.validatorCode ?? "Gate A"}`
-      );
-    } else if (usedTickets.has(code.toUpperCase())) {
-      scanResult = {
-        status: "already_used",
-        ticketId: code,
-        holderName: ticket.holderName,
-        eventName: ticket.eventName,
-      };
-      notify(
-        "already_used",
-        "Ticket Already Used",
-        `${code} · ${ticket.holderName} · ${user?.validatorCode ?? "Gate A"}`
-      );
-    } else {
-      usedTickets.add(code.toUpperCase());
-      scanResult = {
-        status: "valid",
-        ticketId: code,
-        holderName: ticket.holderName,
-        eventName: ticket.eventName,
-      };
-    }
-
-    addScan({
-      ticketId: scanResult.ticketId,
-      holderName: scanResult.holderName,
-      eventName: scanResult.eventName,
-      status: scanResult.status,
-      gate: user?.validatorCode ?? "Gate A",
-    });
-
-    if (scanResult.status === "valid") {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } else {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    }
-
-    setResult(scanResult);
-    setProcessing(false);
     setScanning(false);
+    try {
+      const mode=await selectValidationMode({restricted,prepared:!!offlineStatus,probe:probeValidationConnection});
+      const useOffline=mode==='offline';
+      const connected=!useOffline;
+      setOfflineMode(useOffline);
+      if(useOffline&&!offlineStatus)throw new Error('No prepared offline authorization');
+      if(connected)retryOfflineSync();
+      if(useOffline){
+        const outcome=await admitOffline(code,events[0].id);
+        const status=outcome.outcome==='provisional'?'valid':outcome.outcome==='local_duplicate'?'already_used':'invalid';
+        setResult({status,provisional:true,ticketId:'Offline credential',holderName:'Unavailable offline',eventName:events[0].name});
+        Haptics.notificationAsync(status==='valid'?Haptics.NotificationFeedbackType.Success:Haptics.NotificationFeedbackType.Error).catch(()=>{});
+        return;
+      }
+      const response = await validate(code, events[0].id);
+      const status = response.result === 'valid' ? 'valid' : /already used/i.test(response.reason ?? '') ? 'already_used' : 'invalid';
+      const scanResult: ScanResult = {status,ticketId:response.ticket?.id ?? 'Unknown',holderName:response.ticket?.owner ?? 'Unknown',eventName:events[0].name};
+      addScan({...scanResult,gate:'Assigned event'});
+      setResult(scanResult);
+      Haptics.notificationAsync(status === 'valid' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error).catch(()=>{});
+    } catch {
+      Alert.alert('Validation unconfirmed','No admission authorization received. Check connectivity and consult the event supervisor before admitting.');
+    } finally {busy.current=false;setProcessing(false);}
   };
 
   const handleBarCodeScanned = ({ data }: { data: string }) => {
@@ -190,7 +164,7 @@ export default function ScannerScreen() {
       icon: "checkmark-circle" as const,
       iconColor: "#22C55E",
       title: "Valid Ticket",
-      hint: "↑ Swipe up to approve · ↓ Swipe down to reject",
+      hint: "Admission recorded by server",
     },
     invalid: {
       bg: "#FEF2F2",
@@ -198,7 +172,7 @@ export default function ScannerScreen() {
       icon: "close-circle" as const,
       iconColor: "#EF4444",
       title: "Invalid Ticket",
-      hint: "↑ Approve · ↓ Reject",
+      hint: "Do not admit",
     },
     already_used: {
       bg: "#FFFBEB",
@@ -206,7 +180,7 @@ export default function ScannerScreen() {
       icon: "warning" as const,
       iconColor: "#F59E0B",
       title: "Already Used",
-      hint: "↑ Override · ↓ Deny",
+      hint: "Do not admit again",
     },
   };
 
@@ -219,9 +193,9 @@ export default function ScannerScreen() {
       <AppHeader
         right={<ThemeToggleButton />}
         center={
-          <View style={s.onlineBadge}>
-            <View style={s.onlineDot} />
-            <Text style={s.onlineText}>Online</Text>
+          <View style={[s.onlineBadge,offlineMode&&{backgroundColor:"#FEF3C7"}]}>
+            <View style={[s.onlineDot,offlineMode&&{backgroundColor:"#D97706"}]} />
+            <Text style={[s.onlineText,offlineMode&&{color:"#92400E"}]}>{offlineMode?'Provisional offline':'Server validation'}</Text>
           </View>
         }
       />
@@ -326,6 +300,40 @@ export default function ScannerScreen() {
             </Pressable>
           </View>
 
+          {restricted ? <View style={{gap:8,paddingVertical:10}}><Text style={{color:colors.foreground}}>Offline authorization · provisional admissions only</Text><Text style={{color:colors.mutedForeground}}>Pending scans: {offlineStatus?.pending ?? 0}</Text><Pressable onPress={()=>{stopOffline();onExit?.();}}><Text style={{color:colors.primary}}>Exit and sign in online</Text></Pressable></View> : <View style={{gap:8,paddingVertical:10}}>
+            <Text style={{color:colors.foreground,fontWeight:'600'}}>Offline preparation</Text>
+            <Text style={{color:colors.mutedForeground}}>{offlineStatus?'Prepared manifest. Offline decisions are provisional.':'Offline admission is not available until preparation succeeds. Online validation remains required.'}</Text>
+            {offlineStatus && <Text style={{color:colors.mutedForeground}}>Manifest expires: {new Date(offlineStatus.expiresAt).toLocaleString()} · Pending scans: {offlineStatus.pending}</Text>}
+            <Pressable disabled={preparing || processing || !user?.staffId || events.length!==1} onPress={async()=>{
+              setPreparing(true);setOfflineError('');
+              try{await prepareOffline(events[0].id);}catch(error){setOfflineError(error instanceof Error?error.message:'Preparation failed');}finally{setPreparing(false);}
+            }}><Text style={{color:colors.primary,paddingVertical:8}}>{preparing?'Checking…':'Check offline availability'}</Text></Pressable>
+            <Pressable disabled={preparing||processing||scanning||!user?.staffId||events.length!==1} onPress={async()=>{
+              setPreparing(true);setOfflineError('');setRecoveryMessage('');
+              try{await prepareOffline(events[0].id,true);setRecoveryMessage('Cached manifest restored. Select offline mode explicitly to use it.');}
+              catch(error){setOfflineError(error instanceof Error?error.message:'Recovery failed');}
+              finally{setPreparing(false);}
+            }}><Text style={{color:colors.primary,paddingVertical:8}}>Restore cached manifest</Text></Pressable>
+            <Pressable disabled={preparing||processing||scanning||!user?.staffId||events.length!==1} onPress={async()=>{
+              setPreparing(true);setOfflineError('');setRecoveryMessage('');
+              try{const result=await recoverPendingScans(events[0].id);setRecoveryMessage('Processed: '+result.processed+' · Still pending: '+result.remainingUnconfirmed);}
+              catch(error){setOfflineError(error instanceof Error?error.message:'Synchronization failed');}
+              finally{setPreparing(false);}
+            }}><Text style={{color:colors.primary,paddingVertical:8}}>Recover pending scans</Text></Pressable>
+            {!!recoveryMessage && <Text accessibilityLiveRegion="polite" style={{color:colors.foreground}}>{recoveryMessage}</Text>}
+            {!!offlineError && <Text accessibilityRole="alert" style={{color:colors.mutedForeground}}>{offlineError}</Text>}
+            {offlineStatus && <>
+              <Text style={{color:colors.mutedForeground}}>Validation switches automatically when connectivity changes. Offline admissions remain provisional.</Text>
+              {Platform.OS==='android' && <Pressable disabled={preparing||processing||scanning} onPress={async()=>{
+                setPreparing(true);setOfflineError('');setRecoveryMessage('');
+                try{const expiresAt=await prepareRestartAuthorization();setRecoveryMessage('Restart authorization prepared until '+new Date(expiresAt).toLocaleTimeString()+'. Disconnected startup is not yet available in this build.');}
+                catch(error){setOfflineError(error instanceof Error?error.message:'Restart preparation failed');}
+                finally{setPreparing(false);}
+              }}><Text style={{color:colors.primary,paddingVertical:8}}>Prepare restart authorization</Text></Pressable>}
+              <Pressable onPress={retryOfflineSync}><Text style={{color:colors.primary}}>Synchronize pending scans</Text></Pressable>
+              <Pressable disabled={processing} onPress={()=>{setOfflineMode(false);stopOffline();}}><Text style={{color:colors.primary}}>Stop offline session</Text></Pressable>
+            </>}
+          </View>}
           <View style={s.statusRow}>
             <View style={s.statusItem}>
               <Ionicons name="shield-checkmark-outline" size={13} color="#22C55E" />
@@ -360,8 +368,7 @@ export default function ScannerScreen() {
             color={colors.mutedForeground}
           />
           <Text style={[s.infoText, { color: colors.mutedForeground }]}>
-            {user?.name ?? "Validator"} · {user?.validatorCode ?? ""} · TechConf
-            2026
+            {user?.name ?? "Validator"} · {user?.validatorCode ?? ""} · {events[0]?.name ?? "No assigned event"}
           </Text>
         </View>
       </View>
@@ -384,19 +391,8 @@ export default function ScannerScreen() {
                 <View style={s.swipeHandle} />
 
                 <Text style={[s.swipeHint, { color: colors.mutedForeground }]}>
-                  {resultConfig[result.status].hint}
+                  {result.provisional?(result.status==="valid"?"Provisional admission · awaiting synchronization":"Offline decision · do not admit"):resultConfig[result.status].hint}
                 </Text>
-
-                <View style={s.approveRejectRow}>
-                  <View style={[s.swipeActionHint, { backgroundColor: "#22C55E20" }]}>
-                    <Ionicons name="checkmark" size={14} color="#22C55E" />
-                    <Text style={[s.swipeActionText, { color: "#22C55E" }]}>Approve</Text>
-                  </View>
-                  <View style={[s.swipeActionHint, { backgroundColor: "#EF444420" }]}>
-                    <Ionicons name="close" size={14} color="#EF4444" />
-                    <Text style={[s.swipeActionText, { color: "#EF4444" }]}>Reject</Text>
-                  </View>
-                </View>
 
                 {result.status === "valid" ? (
                   <ValidAnimation />
@@ -422,7 +418,7 @@ export default function ScannerScreen() {
                     [
                       "Status",
                       result.status === "valid"
-                        ? "Admitted"
+                        ? (result.provisional?"Provisional — pending sync":"Admitted")
                         : result.status === "already_used"
                         ? "Already Scanned"
                         : "Denied",
@@ -486,11 +482,11 @@ export default function ScannerScreen() {
               >
                 <TextInput
                   style={[s.input, { color: colors.foreground }]}
-                  placeholder="e.g. TKT-1001"
+                  placeholder="Signed QR payload"
                   placeholderTextColor={colors.mutedForeground}
                   value={manualCode}
-                  onChangeText={(t) => setManualCode(t.toUpperCase())}
-                  autoCapitalize="characters"
+                  onChangeText={setManualCode}
+                  autoCapitalize="none"
                   autoCorrect={false}
                   autoFocus
                 />
