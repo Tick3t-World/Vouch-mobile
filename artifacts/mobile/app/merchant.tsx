@@ -1,3 +1,4 @@
+import { TICK3T_API_URL } from '@/constants/api';
 import {CameraView,useCameraPermissions} from 'expo-camera';
 import React,{useState} from 'react';
 import {View,Text,TextInput,Pressable,ScrollView} from 'react-native';
@@ -5,7 +6,7 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {useRouter} from 'expo-router';
 import {useColors} from '@/hooks/useColors';
 type Outlet={id:string;name:string;merchant:{id:string;displayName:string}};
-const base='https://api.tick3t.club';
+const base=TICK3T_API_URL;
 export default function Merchant(){
  const C=useColors(),router=useRouter();
  const [email,E]=useState(''),[password,P]=useState(''),[outlets,O]=useState<Outlet[]|null>(null),[selected,S]=useState(''),[busy,B]=useState(false),[error,F]=useState('');
